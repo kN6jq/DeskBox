@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using CommunityToolkit.Mvvm.Input;
 using DeskBox.Models;
 using DeskBox.Services;
@@ -39,6 +40,8 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        HookGlobalExceptionHandlers();
+
         if (!TryAcquireSingleInstance())
         {
             Shutdown();
@@ -66,6 +69,8 @@ public partial class App : Application
         config.SettingsChanged += OnSettingsChanged;
         theme.Apply(config.Settings.Theme);
 
+        Logger.Info("App", $"DeskBox 启动，版本 {typeof(App).Assembly.GetName().Version}");
+
         store.Load();
 
         var widgetManager = new WidgetWindowManager(
@@ -82,6 +87,64 @@ public partial class App : Application
 
         widgetManager.OpenSavedWidgets();
         mainWindow.Show();
+    }
+
+    // ---------------------------------------------------------------- 异常兜底
+
+    private DateTime _lastUiError = DateTime.MinValue;
+
+    /// <summary>全局异常兜底：任何未处理异常都写日志，UI 线程异常弹提示而不是静默退出。</summary>
+    private void HookGlobalExceptionHandlers()
+    {
+        DispatcherUnhandledException += OnDispatcherUnhandledException;
+
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            if (args.ExceptionObject is Exception exception)
+            {
+                Logger.Error("AppDomain", exception);
+            }
+            else
+            {
+                Logger.Error("AppDomain", args.ExceptionObject?.ToString() ?? "未知异常");
+            }
+        };
+
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            Logger.Error("Task", args.Exception);
+            args.SetObserved();
+        };
+    }
+
+    private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        Logger.Error("UI", e.Exception);
+        e.Handled = true;
+
+        // 5 秒内连续报错说明状态可能已损坏：提示后退出，避免无限弹窗
+        var repeated = (DateTime.Now - _lastUiError).TotalSeconds < 5;
+        _lastUiError = DateTime.Now;
+
+        try
+        {
+            if (repeated)
+            {
+                MessageBox.Show(
+                    $"DeskBox 连续发生错误，即将退出。\n日志目录：{Logger.Folder}",
+                    "DeskBox", MessageBoxButton.OK, MessageBoxImage.Error);
+                Shutdown(1);
+                return;
+            }
+
+            MessageBox.Show(
+                $"DeskBox 发生错误，程序会继续运行。\n日志目录：{Logger.Folder}\n\n{e.Exception.Message}",
+                "DeskBox", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        catch
+        {
+            // 提示失败时仅保留日志
+        }
     }
 
     // ---------------------------------------------------------------- 单实例

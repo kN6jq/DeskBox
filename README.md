@@ -185,6 +185,15 @@ HKCU\Software\Microsoft\Windows\CurrentVersion\Run
 
 ---
 
+## 兼容性与健壮性
+
+- **多显示器 / 高 DPI**：manifest 声明 PerMonitorV2，窗格尺寸与位置按 DIP 计算。分辨率切换、缩放调整、显示器拔插后会重新适配，把窗格收回当前虚拟屏幕内（显示设置事件合并处理，避免抖动）。
+- **跨机器恢复布局**：`widgets.json` 中记录的宽高会先收敛到当前屏幕范围再套用，避免从大屏换到小屏后窗格跑到屏幕外。
+- **全局异常兜底**：UI 线程未处理异常会写日志并弹提示（程序继续运行；5 秒内连续出错则提示后退出）；后台线程与未观察的任务异常同样记录，不会静默消失。
+- **日志**：`%APPDATA%\DeskBox\logs\deskbox-yyyyMMdd.log`，自动保留最近 14 天。
+- **桌面图标重排**：先检测桌面「自动排列图标」状态——开启时交给资源管理器，不强行写坐标；关闭时按现有顺序紧凑填充，写入后抽查坐标，未生效会记录到日志。
+- **删除**：统一走回收站，不做永久删除。
+
 ## 数据文件
 
 | 路径 | 内容 |
@@ -192,6 +201,7 @@ HKCU\Software\Microsoft\Windows\CurrentVersion\Run
 | `%APPDATA%\DeskBox\settings.json` | 全局设置（首次运行自动生成默认值） |
 | `%APPDATA%\DeskBox\widgets.json` | 每个小窗的位置/尺寸/折叠状态/绑定目录/隐藏项 |
 | `%APPDATA%\DeskBox\history\manifest-*.json` | 整理操作清单（审计 + 还原） |
+| `%APPDATA%\DeskBox\logs\deskbox-*.log` | 运行日志（全局异常、桌面重排结果等，保留 14 天） |
 
 ---
 

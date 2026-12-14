@@ -47,6 +47,9 @@ public partial class WidgetPanelWindow : Window
         MouseLeave += OnMouseLeave;
         Closing += OnClosing;
         Closed += OnClosed;
+
+        // 换显示器/改缩放比例后把窗格收回可见区域
+        DpiChanged += (_, _) => ReclampToScreen();
     }
 
     /// <summary>恢复上次的位置、尺寸与折叠状态。</summary>
@@ -56,18 +59,53 @@ public partial class WidgetPanelWindow : Window
         _expandedWidth = Math.Max(MinWidth, _viewModel.LayoutWidth);
         _expandedHeight = Math.Max(MinExpandedHeight, _viewModel.LayoutHeight);
 
+        // 布局可能来自另一台机器/另一块屏幕，先收敛到当前屏幕范围
+        var (left, top, right, bottom) = VirtualBounds();
+        _expandedWidth = Clamp(_expandedWidth, MinWidth, Math.Max(MinWidth, right - left - 24));
+        _expandedHeight = Clamp(_expandedHeight, MinExpandedHeight, Math.Max(MinExpandedHeight, bottom - top - 24));
+
         Width = _viewModel.IsCollapsed ? CollapsedWidth : _expandedWidth;
         Height = _viewModel.IsCollapsed ? CollapsedHeight : _expandedHeight;
 
-        var left = SystemParameters.VirtualScreenLeft;
-        var top = SystemParameters.VirtualScreenTop;
-        var right = left + SystemParameters.VirtualScreenWidth;
-        var bottom = top + SystemParameters.VirtualScreenHeight;
+        Left = _viewModel.LayoutLeft;
+        Top = _viewModel.LayoutTop;
 
-        Left = Clamp(_viewModel.LayoutLeft, left, right - Width);
-        Top = Clamp(_viewModel.LayoutTop, top, bottom - Height);
+        ClampInScreen();
 
         ApplyAppearance();
+    }
+
+    /// <summary>
+    /// 显示设置变化（分辨率、缩放、显示器拔插）后重新适配：
+    /// 尺寸不超过当前屏幕，位置回到可见区域内，并写回布局。
+    /// </summary>
+    public void ReclampToScreen()
+    {
+        var (left, top, right, bottom) = VirtualBounds();
+
+        _expandedWidth = Clamp(_expandedWidth, MinWidth, Math.Max(MinWidth, right - left - 24));
+        _expandedHeight = Clamp(_expandedHeight, MinExpandedHeight, Math.Max(MinExpandedHeight, bottom - top - 24));
+
+        Width = _viewModel.IsCollapsed ? CollapsedWidth : _expandedWidth;
+        Height = _viewModel.IsCollapsed ? CollapsedHeight : _expandedHeight;
+
+        ClampInScreen();
+        _viewModel.UpdateLayout(Left, Top, _expandedWidth, _expandedHeight);
+        _viewModel.PersistLayout();
+    }
+
+    private void ClampInScreen()
+    {
+        var (left, top, right, bottom) = VirtualBounds();
+        Left = Clamp(Left, left, right - Width);
+        Top = Clamp(Top, top, bottom - Height);
+    }
+
+    private static (double Left, double Top, double Right, double Bottom) VirtualBounds()
+    {
+        var left = SystemParameters.VirtualScreenLeft;
+        var top = SystemParameters.VirtualScreenTop;
+        return (left, top, left + SystemParameters.VirtualScreenWidth, top + SystemParameters.VirtualScreenHeight);
     }
 
     public void ApplyAppearance()

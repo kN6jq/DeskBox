@@ -28,6 +28,9 @@ public sealed class ShellService : IShellService
     private const int LvmGetItemPosition = 0x1010;
     private const int LvmGetItemSpacing = 0x1033;
 
+    private const int GwlStyle = -16;
+    private const long LvsAutoArrange = 0x0100;
+
     private const uint ProcessVmOperation = 0x0008;
     private const uint ProcessVmRead = 0x0010;
     private const uint ProcessVmWrite = 0x0020;
@@ -76,6 +79,17 @@ public sealed class ShellService : IShellService
     [DllImport("kernel32.dll")]
     private static extern bool ReadProcessMemory(IntPtr process, IntPtr address, byte[] buffer,
         IntPtr size, out IntPtr bytesRead);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int index);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong32(IntPtr hWnd, int index);
+
+    private static long GetWindowStyle(IntPtr hWnd) =>
+        IntPtr.Size == 8
+            ? GetWindowLongPtr64(hWnd, GwlStyle).ToInt64()
+            : GetWindowLong32(hWnd, GwlStyle);
 
     private struct NativeRect
     {
@@ -166,7 +180,18 @@ public sealed class ShellService : IShellService
         try
         {
             var listView = FindDesktopListView();
-            if (listView == IntPtr.Zero) return;
+            if (listView == IntPtr.Zero)
+            {
+                Logger.Info("Shell", "未找到桌面图标视图，跳过重排");
+                return;
+            }
+
+            // 系统「自动排列图标」开启时由资源管理器自己收拢，强行写坐标会被忽略
+            if ((GetWindowStyle(listView) & LvsAutoArrange) != 0)
+            {
+                Logger.Info("Shell", "桌面已开启自动排列图标，跳过重排");
+                return;
+            }
 
             var count = (int)SendMessage(listView, LvmGetItemCount, IntPtr.Zero, IntPtr.Zero);
             if (count <= 0) return;
@@ -176,12 +201,14 @@ public sealed class ShellService : IShellService
             var spacingY = (int)((spacing >> 16) & 0xFFFF);
             if (spacingX <= 0 || spacingY <= 0) return;
 
-            if (!TryGetItemPosition(listView, 0, out var first)) return;
-
-            var originX = first.X % spacingX;
-            var originY = first.Y % spacingY;
-            if (originX < 0) originX += spacingX;
-            if (originY < 0) originY += spacingY;
+            // 以第一个图标的坐标推算网格原点，保持用户当前的排序顺序
+            var originX = spacingX;
+            var originY = spacingY;
+            if (TryGetItemPosition(listView, 0, out var first))
+            {
+                originX = (first.X % spacingX + spacingX) % spacingX;
+                originY = (first.Y % spacingY + spacingY) % spacingY;
+            }
 
             GetClientRect(listView, out var client);
             var rows = Math.Max(1, (client.Bottom - originY) / spacingY);
@@ -192,10 +219,27 @@ public sealed class ShellService : IShellService
                 var y = originY + i % rows * spacingY;
                 SendMessage(listView, LvmSetItemPosition, (IntPtr)i, (IntPtr)PackPosition(x, y));
             }
+
+            VerifyArrangement(listView, count, rows, spacingX, spacingY, originY);
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[Shell] 重排桌面图标失败: {ex.Message}");
+            Logger.Error("Shell", ex);
+        }
+    }
+
+    /// <summary>抽查第二个图标是否落回网格：部分桌面环境会忽略 SETITEMPOSITION。</summary>
+    private static void VerifyArrangement(IntPtr listView, int count, int rows,
+        int spacingX, int spacingY, int originY)
+    {
+        if (count < 2 || rows < 2) return;
+        if (!TryGetItemPosition(listView, 1, out var second)) return;
+
+        var expectedY = originY + spacingY;
+        if (Math.Abs(second.Y - expectedY) > 2)
+        {
+            Logger.Info("Shell",
+                $"桌面图标重排未完全生效：期望 y={expectedY}，实际 ({second.X},{second.Y})");
         }
     }
 

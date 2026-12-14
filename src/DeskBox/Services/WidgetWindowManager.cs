@@ -1,6 +1,8 @@
+using System.Windows.Threading;
 using DeskBox.Models;
 using DeskBox.ViewModels;
 using DeskBox.Views;
+using Microsoft.Win32;
 
 namespace DeskBox.Services;
 
@@ -33,6 +35,7 @@ public sealed class WidgetWindowManager : IWidgetHost, IDisposable
     private readonly IRecycleBinService _recycleBin;
     private readonly IRecentFilesService _recentFiles;
     private readonly IDialogService _dialogs;
+    private readonly DispatcherTimer _reclampTimer;
 
     private bool _disposed;
 
@@ -54,6 +57,42 @@ public sealed class WidgetWindowManager : IWidgetHost, IDisposable
         _recycleBin = recycleBin;
         _recentFiles = recentFiles;
         _dialogs = dialogs;
+
+        // 显示设置变化会连续触发多次，延迟合并成一次重新适配
+        _reclampTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(600)
+        };
+
+        _reclampTimer.Tick += (_, _) =>
+        {
+            _reclampTimer.Stop();
+            ReclampAll();
+        };
+
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+    }
+
+    /// <summary>分辨率/缩放/显示器拔插后，把所有窗格收回当前可见区域。</summary>
+    public void ReclampAll()
+    {
+        foreach (var window in _windows.Values.ToList())
+        {
+            try
+            {
+                window.ReclampToScreen();
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("Widget", ex);
+            }
+        }
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        dispatcher?.BeginInvoke(new Action(() => _reclampTimer.Start()));
     }
 
     public void OpenSavedWidgets()
@@ -146,6 +185,9 @@ public sealed class WidgetWindowManager : IWidgetHost, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+
+        SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+        _reclampTimer.Stop();
 
         foreach (var window in _windows.Values.ToList())
         {
