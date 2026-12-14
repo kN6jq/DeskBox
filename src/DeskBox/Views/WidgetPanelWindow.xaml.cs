@@ -15,10 +15,12 @@ namespace DeskBox.Views;
 public partial class WidgetPanelWindow : Window
 {
     private const double CollapsedHeight = 50;
+    private const double CollapsedWidth = 220;
     private const double MinExpandedHeight = 140;
 
     private readonly WidgetPanelViewModel _viewModel;
     private double _expandedHeight;
+    private double _expandedWidth;
     private bool _forceClose;
     private bool _animating;
     private bool _suppressClick;
@@ -49,8 +51,11 @@ public partial class WidgetPanelWindow : Window
     /// <summary>恢复上次的位置、尺寸与折叠状态。</summary>
     private void ApplyLayout()
     {
-        Width = Math.Max(MinWidth, _viewModel.LayoutWidth);
+        // 展开宽度按用户拖动结果记忆；折叠时所有窗格统一为同一尺寸
+        _expandedWidth = Math.Max(MinWidth, _viewModel.LayoutWidth);
         _expandedHeight = Math.Max(MinExpandedHeight, _viewModel.LayoutHeight);
+
+        Width = _viewModel.IsCollapsed ? CollapsedWidth : _expandedWidth;
         Height = _viewModel.IsCollapsed ? CollapsedHeight : _expandedHeight;
 
         var left = SystemParameters.VirtualScreenLeft;
@@ -76,8 +81,9 @@ public partial class WidgetPanelWindow : Window
     {
         _forceClose = true;
 
-        // 退出前确保最新位置/尺寸已落盘
-        _viewModel.UpdateLayout(Left, Top, Width, _viewModel.IsCollapsed ? _expandedHeight : Height);
+        // 退出前确保最新位置/尺寸已落盘（折叠时宽度/高度记展开态的值）
+        _viewModel.UpdateLayout(Left, Top, _expandedWidth,
+            _viewModel.IsCollapsed ? _expandedHeight : Height);
         _viewModel.PersistLayout();
 
         Close();
@@ -104,15 +110,15 @@ public partial class WidgetPanelWindow : Window
     {
         if (_animating || _forceClose || WindowState == WindowState.Minimized) return;
 
-        var width = Width;
-        var height = _viewModel.IsCollapsed ? _expandedHeight : Height;
-
+        // 折叠时窗口是统一的窄条，不能覆盖用户记住的展开尺寸
         if (!_viewModel.IsCollapsed)
         {
             _expandedHeight = Height;
+            _expandedWidth = Width;
         }
 
-        _viewModel.UpdateLayout(Left, Top, width, height);
+        var height = _viewModel.IsCollapsed ? _expandedHeight : Height;
+        _viewModel.UpdateLayout(Left, Top, _expandedWidth, height);
     }
 
     /// <summary>折叠状态下鼠标移入自动展开。</summary>
@@ -137,39 +143,52 @@ public partial class WidgetPanelWindow : Window
         }
     }
 
-    /// <summary>折叠/展开的高度动画。</summary>
+    /// <summary>折叠/展开的尺寸动画：折叠时统一收窄到窄条，展开时恢复用户拉出的宽高。</summary>
     private void AnimateCollapse()
     {
-        var target = _viewModel.IsCollapsed
+        var targetHeight = _viewModel.IsCollapsed
             ? CollapsedHeight
             : Math.Max(MinExpandedHeight, _expandedHeight);
 
-        var from = ActualHeight > 0 ? ActualHeight : Height;
+        var targetWidth = _viewModel.IsCollapsed
+            ? CollapsedWidth
+            : Math.Max(MinWidth, _expandedWidth);
 
-        if (Math.Abs(from - target) < 0.5)
+        var fromHeight = ActualHeight > 0 ? ActualHeight : Height;
+        var fromWidth = ActualWidth > 0 ? ActualWidth : Width;
+
+        if (Math.Abs(fromHeight - targetHeight) < 0.5 && Math.Abs(fromWidth - targetWidth) < 0.5)
         {
-            Height = target;
+            Height = targetHeight;
+            Width = targetWidth;
             return;
         }
 
         _animating = true;
 
-        // 先写基础值，动画用 FillBehavior.Stop，结束后自然停在目标高度
-        Height = target;
+        // 先写基础值，动画用 FillBehavior.Stop，结束后自然停在目标尺寸
+        Height = targetHeight;
+        Width = targetWidth;
 
-        var animation = new DoubleAnimation(from, target, TimeSpan.FromMilliseconds(150))
+        var duration = TimeSpan.FromMilliseconds(150);
+        var heightAnimation = new DoubleAnimation(fromHeight, targetHeight, duration)
         {
             FillBehavior = FillBehavior.Stop,
             EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
         };
 
-        animation.Completed += (_, _) =>
+        heightAnimation.Completed += (_, _) =>
         {
             _animating = false;
             _viewModel.PersistLayout();
         };
 
-        BeginAnimation(HeightProperty, animation);
+        BeginAnimation(HeightProperty, heightAnimation);
+        BeginAnimation(WidthProperty, new DoubleAnimation(fromWidth, targetWidth, duration)
+        {
+            FillBehavior = FillBehavior.Stop,
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+        });
     }
 
     // ------------------------------------------------------------- 拖动 / 缩放
@@ -200,6 +219,7 @@ public partial class WidgetPanelWindow : Window
 
         Width = Math.Max(MinWidth, Width + e.HorizontalChange);
         Height = Math.Max(MinExpandedHeight, Height + e.VerticalChange);
+        _expandedWidth = Width;
         _expandedHeight = Height;
     }
 

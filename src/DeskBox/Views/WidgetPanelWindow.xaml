@@ -154,10 +154,11 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- 右下角缩放手柄 -->
+            <!-- 右下角缩放手柄（折叠成窄条时不显示，避免误操作） -->
             <Thumb x:Name="ResizeGrip" Width="14" Height="14" Cursor="SizeNWSE"
                    HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                   Panel.ZIndex="20" DragDelta="ResizeGrip_DragDelta">
+                   Panel.ZIndex="20" DragDelta="ResizeGrip_DragDelta"
+                   Visibility="{Binding IsCollapsed, Converter={StaticResource InverseBoolToVisibility}}">
                 <Thumb.Template>
                     <ControlTemplate TargetType="Thumb">
                         <Border Background="Transparent">
