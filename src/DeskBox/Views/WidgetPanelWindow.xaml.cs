@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -19,6 +20,16 @@ public partial class WidgetPanelWindow : Window
     private const double CollapsedHeight = 50;
     private const double CollapsedWidth = 220;
     private const double MinExpandedHeight = 140;
+
+    private static readonly IntPtr HwndTopmost = new(-1);
+    private static readonly IntPtr HwndNotTopmost = new(-2);
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
+    private const uint SwpNoActivate = 0x0010;
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(
+        IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
 
     private readonly WidgetPanelViewModel _viewModel;
     private double _expandedHeight;
@@ -113,6 +124,19 @@ public partial class WidgetPanelWindow : Window
         ClampInScreen();
         _viewModel.UpdateLayout(Left, Top, _expandedWidth, _expandedHeight);
         _viewModel.PersistLayout();
+    }
+
+    /// <summary>
+    /// 点任务栏「显示桌面」后系统会把普通窗口从桌面视图里隐藏，只有置顶窗口保留。
+    /// 前台是桌面时临时置顶让窗格继续可见；离开桌面后取消置顶，避免平时压住其它程序。
+    /// </summary>
+    public void SetDesktopTopmost(bool topmost)
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero) return;
+
+        SetWindowPos(handle, topmost ? HwndTopmost : HwndNotTopmost, 0, 0, 0, 0,
+            SwpNoMove | SwpNoSize | SwpNoActivate);
     }
 
     private void ClampInScreen()
