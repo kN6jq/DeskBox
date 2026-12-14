@@ -117,6 +117,15 @@ dotnet publish src\DeskBox\DeskBox.csproj -c Release -r win-x64 --self-contained
   `dotnet publish src\DeskBox\DeskBox.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true`
 - ARM64 把 `-r win-x64` 换成 `-r win-arm64`。
 
+## 发版（打 tag 自动发布）
+
+推送 `v*` 形式的标签即触发 [.github/workflows/release.yml](.github/workflows/release.yml)：跑单元测试 → 打包 win-x64 自包含单文件 → 用 `gh` 创建 Release 并上传 `DeskBox-v<版本>-win-x64.exe` 与 `SHA256SUMS.txt`。
+
+```powershell
+git tag v1.0.1
+git push origin v1.0.1
+```
+
 ## 开机自启
 
 设置窗口勾选「开机自启动」即可写入：

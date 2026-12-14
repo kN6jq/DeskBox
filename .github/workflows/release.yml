@@ -1,0 +1,65 @@
+name: Release
+
+# 打 tag 即发版：推送 v1.2.3 形式的标签后，自动测试 → 打包单文件 exe → 用 gh 创建 Release
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 .NET 9 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: 读取版本号
+        id: version
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Output "版本号：$version"
+
+      - name: 单元测试
+        run: dotnet test DeskBox.sln -c Release
+
+      - name: 发布单文件 exe
+        run: >
+          dotnet publish src\DeskBox\DeskBox.csproj
+          -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true
+          -p:Version=${{ steps.version.outputs.version }}
+          -o publish
+
+      - name: 重命名产物并生成校验文件
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $name = "DeskBox-v${{ steps.version.outputs.version }}-win-x64.exe"
+          Copy-Item publish\DeskBox.exe "dist\$name"
+          $hash = (Get-FileHash "dist\$name" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $name" | Out-File -FilePath dist\SHA256SUMS.txt -Append -Encoding utf8
+          Write-Output "SHA256 $hash"
+
+      - name: 用 gh 创建 Release 并上传产物
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          gh release create "${{ github.ref_name }}" `
+            "dist\DeskBox-v$version-win-x64.exe" `
+            "dist\SHA256SUMS.txt" `
+            --title "DeskBox v$version" `
+            --generate-notes `
+            --verify-tag
