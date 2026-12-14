@@ -256,14 +256,36 @@ public partial class WidgetPanelWindow : Window
         }
     }
 
+    private void ResizeRight_DragDelta(object sender, DragDeltaEventArgs e)
+    {
+        if (_viewModel.IsCollapsed) return;
+
+        var (_, _, right, _) = VirtualBounds();
+        _expandedWidth = Clamp(Width + e.HorizontalChange, MinWidth, Math.Max(MinWidth, right - Left));
+        Width = _expandedWidth;
+        _viewModel.UpdateLayout(Left, Top, _expandedWidth, _expandedHeight);
+    }
+
+    private void ResizeBottom_DragDelta(object sender, DragDeltaEventArgs e)
+    {
+        if (_viewModel.IsCollapsed) return;
+
+        var (_, _, _, bottom) = VirtualBounds();
+        _expandedHeight = Clamp(Height + e.VerticalChange, MinExpandedHeight, Math.Max(MinExpandedHeight, bottom - Top));
+        Height = _expandedHeight;
+        _viewModel.UpdateLayout(Left, Top, _expandedWidth, _expandedHeight);
+    }
+
     private void ResizeGrip_DragDelta(object sender, DragDeltaEventArgs e)
     {
         if (_viewModel.IsCollapsed) return;
 
-        Width = Math.Max(MinWidth, Width + e.HorizontalChange);
-        Height = Math.Max(MinExpandedHeight, Height + e.VerticalChange);
-        _expandedWidth = Width;
-        _expandedHeight = Height;
+        var (_, _, right, bottom) = VirtualBounds();
+        _expandedWidth = Clamp(Width + e.HorizontalChange, MinWidth, Math.Max(MinWidth, right - Left));
+        _expandedHeight = Clamp(Height + e.VerticalChange, MinExpandedHeight, Math.Max(MinExpandedHeight, bottom - Top));
+        Width = _expandedWidth;
+        Height = _expandedHeight;
+        _viewModel.UpdateLayout(Left, Top, _expandedWidth, _expandedHeight);
     }
 
     // ------------------------------------------------------------- 拖入 / 拖出

@@ -15,149 +15,176 @@
         FontFamily="Microsoft YaHei UI"
         TextOptions.TextFormattingMode="Display">
 
-    <Border x:Name="RootBorder" Margin="8" CornerRadius="6"
-            Background="{DynamicResource AppPanelBrush}"
-            BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1">
-        <Border.Effect>
-            <DropShadowEffect BlurRadius="10" ShadowDepth="1" Opacity="0.18" Color="#000000" />
-        </Border.Effect>
+    <Grid>
+        <Border x:Name="RootBorder" Margin="8" CornerRadius="6"
+                Background="{DynamicResource AppPanelBrush}"
+                BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="10" ShadowDepth="1" Opacity="0.18" Color="#000000" />
+            </Border.Effect>
 
-        <Grid>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="34" />
-                <RowDefinition Height="*" />
-            </Grid.RowDefinitions>
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="34" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
 
-            <!-- 标题栏（可拖动，双击折叠；折叠时鼠标移入自动展开） -->
-            <Grid Grid.Row="0" Background="Transparent"
-                  MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
-                <Grid.ContextMenu>
-                    <ContextMenu Opened="Menu_Opened" Closed="Menu_Closed">
-                        <MenuItem Header="打开绑定目录" Command="{Binding OpenDirectoryCommand}" />
-                        <MenuItem Header="刷新" Command="{Binding RefreshCommand}" />
-                        <Separator />
-                        <MenuItem Header="附加「系统最近」文件"
-                                  IsCheckable="True"
-                                  IsChecked="{Binding UseRecentSource, Mode=TwoWay}" />
-                        <Separator />
-                        <MenuItem Header="隐藏到托盘" Command="{Binding HideCommand}" />
-                    </ContextMenu>
-                </Grid.ContextMenu>
+                <!-- 标题栏（可拖动，双击折叠；折叠时鼠标移入自动展开） -->
+                <Grid Grid.Row="0" Background="Transparent"
+                      MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                    <Grid.ContextMenu>
+                        <ContextMenu Opened="Menu_Opened" Closed="Menu_Closed">
+                            <MenuItem Header="打开绑定目录" Command="{Binding OpenDirectoryCommand}" />
+                            <MenuItem Header="刷新" Command="{Binding RefreshCommand}" />
+                            <Separator />
+                            <MenuItem Header="附加「系统最近」文件"
+                                      IsCheckable="True"
+                                      IsChecked="{Binding UseRecentSource, Mode=TwoWay}" />
+                            <Separator />
+                            <MenuItem Header="隐藏到托盘" Command="{Binding HideCommand}" />
+                        </ContextMenu>
+                    </Grid.ContextMenu>
 
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
 
-                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12.5"
-                           Margin="10,0,6,0" VerticalAlignment="Center"
-                           TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12.5"
+                               Margin="10,0,6,0" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
 
-                <Button Grid.Column="1" Content="{Binding CollapseGlyph}"
-                        Style="{StaticResource PanelCaptionButton}"
-                        ToolTip="{Binding CollapseToolTip}" Command="{Binding ToggleCollapseCommand}"
-                        VerticalAlignment="Center" />
-                <Button Grid.Column="2" Content="✕"
-                        Style="{StaticResource PanelCaptionButton}"
-                        ToolTip="隐藏到托盘" Command="{Binding HideCommand}"
-                        VerticalAlignment="Center" Margin="0,0,2,0" />
-            </Grid>
+                    <Button Grid.Column="1" Content="{Binding CollapseGlyph}"
+                            Style="{StaticResource PanelCaptionButton}"
+                            ToolTip="{Binding CollapseToolTip}" Command="{Binding ToggleCollapseCommand}"
+                            VerticalAlignment="Center" />
+                    <Button Grid.Column="2" Content="✕"
+                            Style="{StaticResource PanelCaptionButton}"
+                            ToolTip="隐藏到托盘" Command="{Binding HideCommand}"
+                            VerticalAlignment="Center" Margin="0,0,2,0" />
+                </Grid>
 
-            <!-- 内容区 -->
-            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="6,0,6,0"
-                          Visibility="{Binding IsCollapsed, Converter={StaticResource InverseBoolToVisibility}}">
-                <StackPanel>
-                    <ItemsControl ItemsSource="{Binding Groups}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <StackPanel Margin="0,0,0,2">
-                                    <TextBlock Text="{Binding Header}" FontSize="10"
-                                               FontWeight="SemiBold"
-                                               Margin="5,4,0,2"
-                                               Foreground="{DynamicResource AppSubtleBrush}" />
-                                    <ItemsControl ItemsSource="{Binding Items}">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Border CornerRadius="4" Padding="5,3"
-                                                        PreviewMouseLeftButtonDown="Item_PreviewMouseLeftButtonDown"
-                                                        PreviewMouseMove="Item_PreviewMouseMove"
-                                                        MouseLeftButtonUp="Item_MouseLeftButtonUp"
-                                                        MouseRightButtonUp="Item_MouseRightButtonUp">
-                                                    <Border.Style>
-                                                        <Style TargetType="Border">
-                                                            <Setter Property="Background" Value="Transparent" />
-                                                            <Style.Triggers>
-                                                                <Trigger Property="IsMouseOver" Value="True">
-                                                                    <Setter Property="Background"
-                                                                            Value="{DynamicResource AppHoverBrush}" />
-                                                                </Trigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </Border.Style>
-                                                    <Grid ToolTip="{Binding ToolTipText}">
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="Auto" />
-                                                            <ColumnDefinition Width="*" />
-                                                            <ColumnDefinition Width="Auto" />
-                                                        </Grid.ColumnDefinitions>
+                <!-- 内容区 -->
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="6,0,6,0"
+                              Visibility="{Binding IsCollapsed, Converter={StaticResource InverseBoolToVisibility}}">
+                    <StackPanel>
+                        <ItemsControl ItemsSource="{Binding Groups}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,0,0,2">
+                                        <TextBlock Text="{Binding Header}" FontSize="10"
+                                                   FontWeight="SemiBold"
+                                                   Margin="5,4,0,2"
+                                                   Foreground="{DynamicResource AppSubtleBrush}" />
+                                        <ItemsControl ItemsSource="{Binding Items}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border CornerRadius="4" Padding="5,3"
+                                                            PreviewMouseLeftButtonDown="Item_PreviewMouseLeftButtonDown"
+                                                            PreviewMouseMove="Item_PreviewMouseMove"
+                                                            MouseLeftButtonUp="Item_MouseLeftButtonUp"
+                                                            MouseRightButtonUp="Item_MouseRightButtonUp">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Background" Value="Transparent" />
+                                                                <Style.Triggers>
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter Property="Background"
+                                                                                Value="{DynamicResource AppHoverBrush}" />
+                                                                    </Trigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <Grid ToolTip="{Binding ToolTipText}">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="Auto" />
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
 
-                                                        <Image Source="{Binding Icon}" Width="16" Height="16"
-                                                               VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                            <Image Source="{Binding Icon}" Width="16" Height="16"
+                                                                   VerticalAlignment="Center" Margin="0,0,6,0" />
 
-                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                            <TextBlock Text="{Binding Name}" FontSize="11.5"
-                                                                       TextTrimming="CharacterEllipsis" />
-                                                            <TextBlock Text="{Binding MetaText}" FontSize="10"
+                                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding Name}" FontSize="11.5"
+                                                                           TextTrimming="CharacterEllipsis" />
+                                                                <TextBlock Text="{Binding MetaText}" FontSize="10"
+                                                                           Foreground="{DynamicResource AppSubtleBrush}" />
+                                                            </StackPanel>
+
+                                                            <TextBlock Grid.Column="2" Text="{Binding TimeText}"
+                                                                       FontSize="10" VerticalAlignment="Center"
+                                                                       Margin="6,0,0,0"
                                                                        Foreground="{DynamicResource AppSubtleBrush}" />
-                                                        </StackPanel>
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
 
-                                                        <TextBlock Grid.Column="2" Text="{Binding TimeText}"
-                                                                   FontSize="10" VerticalAlignment="Center"
-                                                                   Margin="6,0,0,0"
-                                                                   Foreground="{DynamicResource AppSubtleBrush}" />
-                                                    </Grid>
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </StackPanel>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                        <TextBlock Text="目录为空" FontSize="11" Margin="6,10,6,10"
+                                   Foreground="{DynamicResource AppSubtleBrush}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasItems}" Value="False">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+        </Border>
 
-                    <TextBlock Text="目录为空" FontSize="11" Margin="6,10,6,10"
-                               Foreground="{DynamicResource AppSubtleBrush}">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding HasItems}" Value="False">
-                                        <Setter Property="Visibility" Value="Visible" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
-                </StackPanel>
-            </ScrollViewer>
+        <!-- 缩放手柄：右边缘改宽度、下边缘改高度、右下角同时改两者；折叠成窄条时隐藏 -->
+        <Thumb x:Name="ResizeRight" Width="6" Cursor="SizeWE"
+               HorizontalAlignment="Right" VerticalAlignment="Stretch"
+               Margin="0,8,0,16" Panel.ZIndex="20"
+               DragDelta="ResizeRight_DragDelta"
+               Visibility="{Binding IsCollapsed, Converter={StaticResource InverseBoolToVisibility}}">
+            <Thumb.Template>
+                <ControlTemplate TargetType="Thumb">
+                    <Border Background="Transparent" />
+                </ControlTemplate>
+            </Thumb.Template>
+        </Thumb>
 
-            <!-- 右下角缩放手柄（折叠成窄条时不显示，避免误操作） -->
-            <Thumb x:Name="ResizeGrip" Width="14" Height="14" Cursor="SizeNWSE"
-                   HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                   Panel.ZIndex="20" DragDelta="ResizeGrip_DragDelta"
-                   Visibility="{Binding IsCollapsed, Converter={StaticResource InverseBoolToVisibility}}">
-                <Thumb.Template>
-                    <ControlTemplate TargetType="Thumb">
-                        <Border Background="Transparent">
-                            <Path Data="M 10,2 L 2,10 M 10,6 L 6,10"
-                                  Stroke="{DynamicResource AppSubtleBrush}" StrokeThickness="1"
-                                  HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                                  Margin="2" Opacity="0.45" />
-                        </Border>
-                    </ControlTemplate>
-                </Thumb.Template>
-            </Thumb>
-        </Grid>
-    </Border>
+        <Thumb x:Name="ResizeBottom" Height="6" Cursor="SizeNS"
+               HorizontalAlignment="Stretch" VerticalAlignment="Bottom"
+               Margin="8,0,16,0" Panel.ZIndex="20"
+               DragDelta="ResizeBottom_DragDelta"
+               Visibility="{Binding IsCollapsed, Converter={StaticResource InverseBoolToVisibility}}">
+            <Thumb.Template>
+                <ControlTemplate TargetType="Thumb">
+                    <Border Background="Transparent" />
+                </ControlTemplate>
+            </Thumb.Template>
+        </Thumb>
+
+        <Thumb x:Name="ResizeGrip" Width="16" Height="16" Cursor="SizeNWSE"
+               HorizontalAlignment="Right" VerticalAlignment="Bottom"
+               Panel.ZIndex="21" DragDelta="ResizeGrip_DragDelta"
+               ToolTip="拖动调整窗格大小"
+               Visibility="{Binding IsCollapsed, Converter={StaticResource InverseBoolToVisibility}}">
+            <Thumb.Template>
+                <ControlTemplate TargetType="Thumb">
+                    <Border Background="Transparent">
+                        <Path Data="M 12,2 L 2,12 M 12,7 L 7,12"
+                              Stroke="{DynamicResource AppSubtleBrush}" StrokeThickness="1"
+                              HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                              Margin="2" Opacity="0.45" />
+                    </Border>
+                </ControlTemplate>
+            </Thumb.Template>
+        </Thumb>
+    </Grid>
 </Window>
