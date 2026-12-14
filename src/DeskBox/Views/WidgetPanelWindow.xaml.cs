@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using DeskBox.Services;
 using DeskBox.ViewModels;
 
@@ -50,6 +51,26 @@ public partial class WidgetPanelWindow : Window
 
         // 换显示器/改缩放比例后把窗格收回可见区域
         DpiChanged += (_, _) => ReclampToScreen();
+        StateChanged += OnWindowStateChanged;
+    }
+
+    /// <summary>
+    /// 任务栏「显示桌面」/Win+D 会最小化所有顶层窗口。窗格在任务栏没有入口
+    /// （ShowInTaskbar=False），最小化后用户无法找回，所以立即还原为正常状态。
+    /// </summary>
+    private void OnWindowStateChanged(object? sender, EventArgs e)
+    {
+        if (_forceClose || WindowState != WindowState.Minimized) return;
+
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (_forceClose || WindowState != WindowState.Minimized) return;
+
+            WindowState = WindowState.Normal;
+
+            // 还原后按记忆中的展开/折叠尺寸重新套用，避免系统还原成中间尺寸
+            ApplyCollapsedState();
+        }), DispatcherPriority.Background);
     }
 
     /// <summary>恢复上次的位置、尺寸与折叠状态。</summary>
