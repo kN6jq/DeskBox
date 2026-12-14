@@ -32,7 +32,7 @@
             <Grid Grid.Row="0" Background="Transparent"
                   MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
                 <Grid.ContextMenu>
-                    <ContextMenu>
+                    <ContextMenu Opened="Menu_Opened" Closed="Menu_Closed">
                         <MenuItem Header="打开绑定目录" Command="{Binding OpenDirectoryCommand}" />
                         <MenuItem Header="刷新" Command="{Binding RefreshCommand}" />
                         <Separator />
@@ -82,7 +82,8 @@
                                                 <Border CornerRadius="4" Padding="5,3"
                                                         PreviewMouseLeftButtonDown="Item_PreviewMouseLeftButtonDown"
                                                         PreviewMouseMove="Item_PreviewMouseMove"
-                                                        MouseLeftButtonUp="Item_MouseLeftButtonUp">
+                                                        MouseLeftButtonUp="Item_MouseLeftButtonUp"
+                                                        MouseRightButtonUp="Item_MouseRightButtonUp">
                                                     <Border.Style>
                                                         <Style TargetType="Border">
                                                             <Setter Property="Background" Value="Transparent" />
@@ -94,19 +95,6 @@
                                                             </Style.Triggers>
                                                         </Style>
                                                     </Border.Style>
-                                                    <Border.ContextMenu>
-                                                        <ContextMenu>
-                                                            <MenuItem Header="打开" Command="{Binding OpenCommand}" />
-                                                            <MenuItem Header="打开所在目录" Command="{Binding RevealCommand}" />
-                                                            <MenuItem Header="复制路径" Command="{Binding CopyPathCommand}" />
-                                                            <Separator />
-                                                            <MenuItem Header="从列表移除（不删文件）"
-                                                                      Command="{Binding HideFromListCommand}" />
-                                                            <MenuItem Header="删除到回收站"
-                                                                      Command="{Binding DeleteToRecycleBinCommand}" />
-                                                        </ContextMenu>
-                                                    </Border.ContextMenu>
-
                                                     <Grid ToolTip="{Binding ToolTipText}">
                                                         <Grid.ColumnDefinitions>
                                                             <ColumnDefinition Width="Auto" />

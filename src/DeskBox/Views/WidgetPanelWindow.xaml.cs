@@ -3,7 +3,9 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media.Animation;
+using DeskBox.Services;
 using DeskBox.ViewModels;
 
 namespace DeskBox.Views;
@@ -26,6 +28,7 @@ public partial class WidgetPanelWindow : Window
     private bool _suppressClick;
     private bool _potentialDrag;
     private bool _autoExpanded;
+    private bool _menuOpen;
     private Point _dragStart;
 
     public WidgetPanelWindow(WidgetPanelViewModel viewModel)
@@ -130,16 +133,56 @@ public partial class WidgetPanelWindow : Window
         _viewModel.IsCollapsed = false;
     }
 
-    /// <summary>鼠标移出后收回自动展开的窗格（拖拽中不收起）。</summary>
+    /// <summary>鼠标移出后收回自动展开的窗格（拖拽中、右键菜单打开时不收起）。</summary>
     private void OnMouseLeave(object sender, MouseEventArgs e)
     {
         if (!_autoExpanded) return;
         if (e.LeftButton == MouseButtonState.Pressed) return;
+        if (_menuOpen) return;
 
         _autoExpanded = false;
         if (!_viewModel.IsCollapsed)
         {
             _viewModel.IsCollapsed = true;
+        }
+    }
+
+    private void Menu_Opened(object? sender, RoutedEventArgs e) => _menuOpen = true;
+
+    /// <summary>菜单关闭后再判断鼠标是否还在窗格上，避免菜单弹出即收起。</summary>
+    private void Menu_Closed(object? sender, RoutedEventArgs e) => EndMenuInteraction();
+
+    private void EndMenuInteraction()
+    {
+        _menuOpen = false;
+
+        if (!_autoExpanded || IsMouseOver) return;
+
+        _autoExpanded = false;
+        if (!_viewModel.IsCollapsed)
+        {
+            _viewModel.IsCollapsed = true;
+        }
+    }
+
+    private void Item_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: WidgetFileItemViewModel item }) return;
+
+        e.Handled = true;
+        _menuOpen = true;
+
+        try
+        {
+            var owner = new WindowInteropHelper(this).Handle;
+
+            ShellContextMenu.Show(owner, item.FullPath,
+                new ShellContextMenu.ExtraItem("复制路径", () => item.CopyPathCommand.Execute(null)),
+                new ShellContextMenu.ExtraItem("从列表移除（不删文件）", () => item.HideFromListCommand.Execute(null)));
+        }
+        finally
+        {
+            EndMenuInteraction();
         }
     }
 
