@@ -45,18 +45,18 @@ public sealed class ShellIconService : IShellIconService
 
     public ImageSource? GetSmallIcon(string path, bool isDirectory)
     {
-        var key = isDirectory ? "<dir>" : GetExtensionKey(path);
+        var exists = isDirectory ? Directory.Exists(path) : File.Exists(path);
+        var key = isDirectory ? "<dir>" : GetCacheKey(path, exists);
 
         if (_cache.TryGetValue(key, out var cached)) return cached;
 
         ImageSource? image = null;
         var info = new ShFileInfo();
-        var exists = isDirectory ? Directory.Exists(path) : File.Exists(path);
 
         // 不存在时用扩展名 + USEFILEATTRIBUTES 取通用图标，避免一次 I/O
         var name = exists
             ? path
-            : isDirectory ? "folder" : "file" + (key.StartsWith('.') ? key : string.Empty);
+            : isDirectory ? "folder" : "file" + Path.GetExtension(path);
 
         var flags = ShgfiIcon | ShgfiSmallIcon | (exists ? 0u : ShgfiUseFileAttributes);
         var attributes = isDirectory ? FileAttributeDirectory : FileAttributeNormal;
@@ -84,8 +84,14 @@ public sealed class ShellIconService : IShellIconService
         return image;
     }
 
-    private static string GetExtensionKey(string path)
+    /// <summary>
+    /// 已存在的文件按完整路径缓存：快捷方式（.lnk）、可执行文件等的图标随具体文件变化，
+    /// 只按扩展名缓存会让图标张冠李戴。文件不存在时退回扩展名通用图标。
+    /// </summary>
+    private static string GetCacheKey(string path, bool exists)
     {
+        if (exists) return path.ToLowerInvariant();
+
         var ext = Path.GetExtension(path);
         return string.IsNullOrEmpty(ext) ? "<file>" : ext.ToLowerInvariant();
     }

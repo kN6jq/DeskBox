@@ -14,4 +14,17 @@ public sealed record FileEntry(string FullPath, string Name, bool IsDirectory, l
     public string SizeText => IsDirectory ? "文件夹" : DesktopEntry.FormatSize(Size);
 
     public string ModifiedText => Modified.ToString("MM-dd HH:mm");
+
+    /// <summary>列表显示名：快捷方式按资源管理器习惯省略 .lnk / .url 扩展名。</summary>
+    public static string ToDisplayName(FileSystemInfo info)
+    {
+        if (info is FileInfo &&
+            (info.Extension.Equals(".lnk", StringComparison.OrdinalIgnoreCase) ||
+             info.Extension.Equals(".url", StringComparison.OrdinalIgnoreCase)))
+        {
+            return Path.GetFileNameWithoutExtension(info.Name);
+        }
+
+        return info.Name;
+    }
 }

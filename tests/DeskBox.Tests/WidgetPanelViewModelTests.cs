@@ -169,4 +169,39 @@ public sealed class WidgetPanelViewModelTests
             vm.Dispose();
         }
     }
+
+    [Fact]
+    public void LoadItems_快捷方式不显示lnk扩展名()
+    {
+        using var temp = new TempDirectory();
+        var (vm, _, _, inbox) = CreatePanel(temp, DragInBehavior.Copy);
+        File.WriteAllText(Path.Combine(inbox, "雷电多开器.lnk"), "shortcut");
+        File.WriteAllText(Path.Combine(inbox, "网站.url"), "shortcut");
+        File.WriteAllText(Path.Combine(inbox, "脚本.bat"), "echo");
+
+        try
+        {
+            vm.LoadItems();
+
+            var names = vm.Groups.SelectMany(g => g.Items).Select(i => i.Name).ToList();
+            Assert.Contains("雷电多开器", names);
+            Assert.Contains("网站", names);
+            Assert.Contains("脚本.bat", names);
+        }
+        finally
+        {
+            vm.Dispose();
+        }
+    }
+
+    [Fact]
+    public void ToDisplayName_目录名与普通扩展名保持不变()
+    {
+        using var temp = new TempDirectory();
+        var folder = temp.CreateDirectory("文件夹.lnk");
+        var file = temp.CreateFile("普通.txt");
+
+        Assert.Equal("文件夹.lnk", FileEntry.ToDisplayName(new DirectoryInfo(folder)));
+        Assert.Equal("普通.txt", FileEntry.ToDisplayName(new FileInfo(file)));
+    }
 }

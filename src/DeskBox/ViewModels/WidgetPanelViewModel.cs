@@ -156,7 +156,7 @@ public sealed partial class WidgetPanelViewModel : ObservableObject, IDisposable
                         }
                     }
 
-                    entries.Add(new FileEntry(info.FullName, info.Name, isDirectory, size, info.LastWriteTime));
+                    entries.Add(new FileEntry(info.FullName, FileEntry.ToDisplayName(info), isDirectory, size, info.LastWriteTime));
                 }
             }
             catch (Exception ex)
@@ -176,7 +176,7 @@ public sealed partial class WidgetPanelViewModel : ObservableObject, IDisposable
                 {
                     var info = new FileInfo(path);
                     if (!info.Exists) continue;
-                    entries.Add(new FileEntry(info.FullName, info.Name, false, info.Length, info.LastWriteTime));
+                    entries.Add(new FileEntry(info.FullName, FileEntry.ToDisplayName(info), false, info.Length, info.LastWriteTime));
                 }
                 catch (Exception ex)
                 {
