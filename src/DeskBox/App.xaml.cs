@@ -86,7 +86,8 @@ public partial class App : Application
         CreateTrayIcon(mainViewModel);
 
         widgetManager.OpenSavedWidgets();
-        mainWindow.Show();
+
+        // 启动时不弹主界面：只留托盘图标与已保存的窗格，主界面从托盘按需打开
     }
 
     // ---------------------------------------------------------------- 异常兜底
