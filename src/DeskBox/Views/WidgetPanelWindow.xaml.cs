@@ -4,7 +4,6 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
-using System.Windows.Media.Animation;
 using DeskBox.Services;
 using DeskBox.ViewModels;
 
@@ -24,7 +23,6 @@ public partial class WidgetPanelWindow : Window
     private double _expandedHeight;
     private double _expandedWidth;
     private bool _forceClose;
-    private bool _animating;
     private bool _suppressClick;
     private bool _potentialDrag;
     private bool _autoExpanded;
@@ -99,7 +97,7 @@ public partial class WidgetPanelWindow : Window
     {
         if (e.PropertyName == nameof(WidgetPanelViewModel.IsCollapsed))
         {
-            AnimateCollapse();
+            ApplyCollapsedState();
         }
     }
 
@@ -111,17 +109,11 @@ public partial class WidgetPanelWindow : Window
 
     private void OnLayoutChanged(object? sender, EventArgs e)
     {
-        if (_animating || _forceClose || WindowState == WindowState.Minimized) return;
+        if (_forceClose || WindowState == WindowState.Minimized) return;
 
-        // 折叠时窗口是统一的窄条，不能覆盖用户记住的展开尺寸
-        if (!_viewModel.IsCollapsed)
-        {
-            _expandedHeight = Height;
-            _expandedWidth = Width;
-        }
-
-        var height = _viewModel.IsCollapsed ? _expandedHeight : Height;
-        _viewModel.UpdateLayout(Left, Top, _expandedWidth, height);
+        // 只落盘位置和「用户拖出来的尺寸」；折叠态/动画中间态不参与计算，
+        // 否则会把 220 宽的折叠条误记成展开宽度。
+        _viewModel.UpdateLayout(Left, Top, _expandedWidth, _expandedHeight);
     }
 
     /// <summary>折叠状态下鼠标移入自动展开。</summary>
@@ -186,8 +178,8 @@ public partial class WidgetPanelWindow : Window
         }
     }
 
-    /// <summary>折叠/展开的尺寸动画：折叠时统一收窄到窄条，展开时恢复用户拉出的宽高。</summary>
-    private void AnimateCollapse()
+    /// <summary>折叠/展开时切换尺寸：折叠统一收窄为窄条，展开恢复用户拖出的宽高。</summary>
+    private void ApplyCollapsedState()
     {
         var targetHeight = _viewModel.IsCollapsed
             ? CollapsedHeight
@@ -197,41 +189,11 @@ public partial class WidgetPanelWindow : Window
             ? CollapsedWidth
             : Math.Max(MinWidth, _expandedWidth);
 
-        var fromHeight = ActualHeight > 0 ? ActualHeight : Height;
-        var fromWidth = ActualWidth > 0 ? ActualWidth : Width;
-
-        if (Math.Abs(fromHeight - targetHeight) < 0.5 && Math.Abs(fromWidth - targetWidth) < 0.5)
-        {
-            Height = targetHeight;
-            Width = targetWidth;
-            return;
-        }
-
-        _animating = true;
-
-        // 先写基础值，动画用 FillBehavior.Stop，结束后自然停在目标尺寸
-        Height = targetHeight;
+        // 直接切尺寸：动画窗口宽高时 WPF 会停在中间帧（表现为展开后仍是窄条、收起后高度不齐）
         Width = targetWidth;
+        Height = targetHeight;
 
-        var duration = TimeSpan.FromMilliseconds(150);
-        var heightAnimation = new DoubleAnimation(fromHeight, targetHeight, duration)
-        {
-            FillBehavior = FillBehavior.Stop,
-            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
-        };
-
-        heightAnimation.Completed += (_, _) =>
-        {
-            _animating = false;
-            _viewModel.PersistLayout();
-        };
-
-        BeginAnimation(HeightProperty, heightAnimation);
-        BeginAnimation(WidthProperty, new DoubleAnimation(fromWidth, targetWidth, duration)
-        {
-            FillBehavior = FillBehavior.Stop,
-            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
-        });
+        _viewModel.PersistLayout();
     }
 
     // ------------------------------------------------------------- 拖动 / 缩放
