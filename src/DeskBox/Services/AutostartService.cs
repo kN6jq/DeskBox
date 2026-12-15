@@ -39,7 +39,8 @@ public sealed class AutostartService : IAutostartService
     {
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, true);
+            // 全新系统/精简镜像上 Run 键可能还不存在，直接创建而不是静默失败
+            using var key = Registry.CurrentUser.CreateSubKey(RunKeyPath, true);
             if (key is null) return;
 
             if (enabled)
