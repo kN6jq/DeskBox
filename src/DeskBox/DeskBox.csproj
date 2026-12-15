@@ -11,7 +11,7 @@
     <AssemblyName>DeskBox</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\DeskBox.ico</ApplicationIcon>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <Authors>DeskBox</Authors>
     <Product>DeskBox 桌面整理</Product>
 
