@@ -96,13 +96,20 @@ internal sealed class FakeWidgetHost : IWidgetHost
 
     public List<WidgetLayout> Removed { get; } = new();
 
+    /// <summary>每次删除窗格时用户选择的「是否同时删除目录」。</summary>
+    public List<bool> RemoveDirectoryFlags { get; } = new();
+
     public void Show(WidgetLayout layout) => Shown.Add(layout);
 
     public void ShowAll() { }
 
     public void HideAll() { }
 
-    public void Remove(WidgetLayout layout) => Removed.Add(layout);
+    public void Remove(WidgetLayout layout, bool deleteDirectory)
+    {
+        Removed.Add(layout);
+        RemoveDirectoryFlags.Add(deleteDirectory);
+    }
 
     public void RefreshTitle(WidgetLayout layout) { }
 }

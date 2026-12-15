@@ -78,7 +78,7 @@ tests/DeskBox.Tests/             # xunit 单元测试（48 个用例）
 | `IShellIconService` | `GetSmallIcon()` | 系统 Shell 小图标 |
 | `IShellService` | `OpenPath()` `RevealInExplorer()` `CopyToClipboard()` `ArrangeDesktopIcons()` | 与资源管理器交互、桌面图标重排 |
 | `IAutostartService` | `IsEnabled` `SetEnabled()` | 开机自启 |
-| `IWidgetStoreService` | `Widgets` `Create()` `Remove()` `Save()` | 小窗仓储 |
+| `IWidgetStoreService` | `Widgets` `Create()` `Remove()` `Save()` `CleanupEmptyDirectories()` | 小窗仓储与空目录清理 |
 | `IRecentFilesService` | `GetRecentTargets()` | 可选「系统最近」（默认关闭） |
 | `IThemeService` | `Apply(ThemeMode)` | 主题切换 |
 | `IDialogService` | 预览/结果/设置/新建/确认/输入/选清单 | 隔离 ViewModel 与窗口 |
@@ -180,6 +180,7 @@ HKCU\Software\Microsoft\Windows\CurrentVersion\Run
 - 标题栏右键 = 打开绑定目录 / 刷新列表 / **附加「系统最近」文件**（每个面板独立开关，默认关闭）/ 隐藏到托盘。
 - 把文件或文件夹**拖入**面板 = 按设置复制或移动到绑定目录（同名改名，不会自我嵌套）。
 - 从面板**拖出**到桌面/资源管理器 = 标准 `DoDragDrop` 文件拖放。
+- 主窗删除窗格时会再问一次「是否把窗格目录一起移入回收站」：选「否」只移除窗格、目录与文件原样保留；选「是」连目录（含其中文件）一起进回收站，可还原。启动时会自动清理 `Documents\DeskBox` 下已无窗格使用且为空的残留目录，有内容的目录一律不动。
 - 「从列表移除」记录在小窗布局里，重启后依然隐藏（文件仍在磁盘）。
 
 ### 设置项

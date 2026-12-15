@@ -19,6 +19,9 @@ public interface IWidgetStoreService
 
     /// <summary>确保绑定目录存在（不存在则创建）。</summary>
     void EnsureDirectory(WidgetLayout layout);
+
+    /// <summary>清理默认根目录下未被任何窗格使用且为空的残留目录，返回清理数量。</summary>
+    int CleanupEmptyDirectories();
 }
 
 public sealed class WidgetStoreService : IWidgetStoreService
@@ -98,9 +101,63 @@ public sealed class WidgetStoreService : IWidgetStoreService
         }
     }
 
-    private static string GetDefaultPanelDirectory(int index)
+    /// <summary>
+    /// 删除窗格时目录会被保留（避免误删文件）；这里在启动时把默认根目录下
+    /// 已没有任何窗格使用、且内容为空的残留目录清理掉。有内容的目录一律不动。
+    /// </summary>
+    public int CleanupEmptyDirectories()
+    {
+        var root = GetDefaultPanelRoot();
+        if (!Directory.Exists(root)) return 0;
+
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var layout in Widgets)
+        {
+            if (!string.IsNullOrWhiteSpace(layout.Directory))
+            {
+                used.Add(Normalize(layout.Directory));
+            }
+        }
+
+        var removed = 0;
+
+        foreach (var directory in Directory.GetDirectories(root))
+        {
+            if (used.Contains(Normalize(directory))) continue;
+
+            try
+            {
+                if (Directory.EnumerateFileSystemEntries(directory).Any()) continue;
+                Directory.Delete(directory);
+                removed++;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[WidgetStore] 清理空目录失败 {directory}: {ex.Message}");
+            }
+        }
+
+        return removed;
+    }
+
+    private static string GetDefaultPanelRoot()
     {
         var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        return Path.Combine(documents, "DeskBox", $"窗格{index}");
+        return Path.Combine(documents, "DeskBox");
+    }
+
+    private static string GetDefaultPanelDirectory(int index) =>
+        Path.Combine(GetDefaultPanelRoot(), $"窗格{index}");
+
+    private static string Normalize(string path)
+    {
+        try
+        {
+            return Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        }
+        catch (Exception)
+        {
+            return path;
+        }
     }
 }

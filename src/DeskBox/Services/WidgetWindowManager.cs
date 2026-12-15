@@ -17,7 +17,7 @@ public interface IWidgetHost
 
     void HideAll();
 
-    void Remove(WidgetLayout layout);
+    void Remove(WidgetLayout layout, bool deleteDirectory);
 
     void RefreshTitle(WidgetLayout layout);
 }
@@ -215,7 +215,7 @@ public sealed class WidgetWindowManager : IWidgetHost, IDisposable
         }
     }
 
-    public void Remove(WidgetLayout layout)
+    public void Remove(WidgetLayout layout, bool deleteDirectory)
     {
         if (_windows.TryGetValue(layout.Id, out var window))
         {
@@ -224,6 +224,26 @@ public sealed class WidgetWindowManager : IWidgetHost, IDisposable
         }
 
         _store.Remove(layout);
+
+        if (deleteDirectory) DeleteDirectory(layout);
+    }
+
+    /// <summary>删除窗格时按用户选择把绑定目录移入回收站（不永久删除）。</summary>
+    private void DeleteDirectory(WidgetLayout layout)
+    {
+        var directory = layout.Directory;
+        if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory)) return;
+
+        try
+        {
+            _recycleBin.DeleteDirectory(directory);
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("Widget", ex);
+            _dialogs.ShowMessage("删除目录失败",
+                $"无法把目录移入回收站：\n{directory}\n\n{ex.Message}");
+        }
     }
 
     public void RefreshTitle(WidgetLayout layout)

@@ -447,14 +447,43 @@ public sealed partial class MainViewModel : ObservableObject
         if (layout is null) return;
 
         if (!_dialogs.Confirm("删除窗格",
-                $"删除窗格「{layout.Title}」？\n目录中的文件不会被删除。"))
+                $"删除窗格「{layout.Title}」？\n窗格会从程序里移除。"))
         {
             return;
         }
 
-        _widgetManager.Remove(layout);
+        var deleteDirectory = false;
+
+        if (Directory.Exists(layout.Directory))
+        {
+            var count = CountEntries(layout.Directory);
+            var detail = count > 0
+                ? $"目录中还有 {count} 项，会一起移入回收站（可从回收站还原）。"
+                : "目录是空的。";
+
+            deleteDirectory = _dialogs.Confirm("删除目录",
+                $"是否同时把窗格目录移入回收站？\n\n{layout.Directory}\n\n{detail}\n\n" +
+                "选择「否」只删除窗格，目录与文件保留。");
+        }
+
+        _widgetManager.Remove(layout, deleteDirectory);
+
         OnPropertyChanged(nameof(Widgets));
-        StatusText = $"已删除「{layout.Title}」";
+        StatusText = deleteDirectory
+            ? $"已删除「{layout.Title}」，目录已移入回收站"
+            : $"已删除「{layout.Title}」";
+    }
+
+    private static int CountEntries(string directory)
+    {
+        try
+        {
+            return Directory.EnumerateFileSystemEntries(directory).Count();
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
     }
 
     [RelayCommand]

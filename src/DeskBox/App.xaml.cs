@@ -73,6 +73,13 @@ public partial class App : Application
 
         store.Load();
 
+        // 删掉的窗格会保留目录；启动时把没人用且为空的空壳目录收掉
+        var cleaned = store.CleanupEmptyDirectories();
+        if (cleaned > 0)
+        {
+            Logger.Info("Widget", $"已清理 {cleaned} 个不再使用的空目录");
+        }
+
         var widgetManager = new WidgetWindowManager(
             config, store, shell, icons, fileOps, recycleBin, recentFiles, dialogs);
         _widgetManager = widgetManager;
