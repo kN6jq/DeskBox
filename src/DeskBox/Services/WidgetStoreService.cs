@@ -27,8 +27,14 @@ public interface IWidgetStoreService
 public sealed class WidgetStoreService : IWidgetStoreService
 {
     private readonly IConfigService _config;
+    private readonly string _defaultRoot;
 
-    public WidgetStoreService(IConfigService config) => _config = config;
+    /// <param name="defaultRoot">默认窗格目录的父目录（测试注入临时目录，生产用「我的文档\DeskBox」）。</param>
+    public WidgetStoreService(IConfigService config, string? defaultRoot = null)
+    {
+        _config = config;
+        _defaultRoot = string.IsNullOrWhiteSpace(defaultRoot) ? GetDefaultPanelRoot() : defaultRoot!;
+    }
 
     public ObservableCollection<WidgetLayout> Widgets { get; } = new();
 
@@ -107,7 +113,7 @@ public sealed class WidgetStoreService : IWidgetStoreService
     /// </summary>
     public int CleanupEmptyDirectories()
     {
-        var root = GetDefaultPanelRoot();
+        var root = _defaultRoot;
         if (!Directory.Exists(root)) return 0;
 
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -146,8 +152,8 @@ public sealed class WidgetStoreService : IWidgetStoreService
         return Path.Combine(documents, "DeskBox");
     }
 
-    private static string GetDefaultPanelDirectory(int index) =>
-        Path.Combine(GetDefaultPanelRoot(), $"窗格{index}");
+    private string GetDefaultPanelDirectory(int index) =>
+        Path.Combine(_defaultRoot, $"窗格{index}");
 
     private static string Normalize(string path)
     {

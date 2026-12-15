@@ -30,19 +30,42 @@ public sealed class WidgetStoreServiceTests
     }
 
     [Fact]
-    public void Create_默认目录位于我的文档下且逐窗递增()
+    public void Create_默认目录位于默认根目录下且逐窗递增()
     {
         using var temp = new TempDirectory();
         var config = new FakeConfigService(new AppSettings(), temp.CreateDirectory("appdata"));
-        var store = new WidgetStoreService(config);
+        var root = temp.CreateDirectory("panels");
+        var store = new WidgetStoreService(config, root);
 
         var first = store.Create();
         var second = store.Create();
 
         Assert.NotEqual(first.Directory, second.Directory);
-        Assert.Contains("DeskBox", first.Directory);
+        Assert.StartsWith(root, first.Directory);
         Assert.True(Directory.Exists(first.Directory));
         Assert.True(Directory.Exists(second.Directory));
+    }
+
+    [Fact]
+    public void CleanupEmptyDirectories_只清理无引用且为空的目录()
+    {
+        using var temp = new TempDirectory();
+        var config = new FakeConfigService(new AppSettings(), temp.CreateDirectory("appdata"));
+        var root = temp.CreateDirectory("panels");
+        var store = new WidgetStoreService(config, root);
+
+        var layout = store.Create();
+        var usedDirectory = layout.Directory;
+
+        var empty = temp.CreateDirectory("panels\\empty");
+        var keep = temp.CreateDirectory("panels\\keep");
+        File.WriteAllText(Path.Combine(keep, "a.txt"), "x");
+
+        Assert.Equal(1, store.CleanupEmptyDirectories());
+
+        Assert.True(Directory.Exists(usedDirectory));
+        Assert.False(Directory.Exists(empty));
+        Assert.True(Directory.Exists(keep));
     }
 
     [Fact]
