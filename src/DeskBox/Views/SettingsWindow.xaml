@@ -32,7 +32,7 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <!-- 标题栏 -->
+            
             <Grid Grid.Row="0" Background="{DynamicResource AppBackgroundBrush}"
                   MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
                 <Grid.ColumnDefinitions>
@@ -51,7 +51,7 @@
                         ToolTip="关闭" Click="CloseButton_Click" />
             </Grid>
 
-            <!-- 内容 -->
+            
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="10,10,10,4">
                 <StackPanel>
 
@@ -62,6 +62,8 @@
                             <TextBlock Text="启动" FontSize="12" FontWeight="SemiBold" />
                             <CheckBox Content="开机自启动" IsChecked="{Binding RunAtStartup}"
                                       Margin="0,8,0,0" />
+                            <CheckBox Content="在桌面右键菜单显示「DeskBox 桌面整理」"
+                                      IsChecked="{Binding DesktopContextMenu}" Margin="0,8,0,0" />
                         </StackPanel>
                     </Border>
 
@@ -70,39 +72,32 @@
                             CornerRadius="4" Padding="12,10" Margin="0,10,0,0">
                         <StackPanel>
                             <TextBlock Text="整理" FontSize="12" FontWeight="SemiBold" />
-                            <TextBlock Text="整理目标窗格由程序自动创建/复用。" FontSize="11"
-                                       Margin="0,4,0,2"
+                            <TextBlock Text="整理会把桌面文件按类型收进桌面下的分类格子，快捷方式始终保留在桌面。"
+                                       FontSize="11" Margin="0,4,0,2" TextWrapping="Wrap"
                                        Foreground="{DynamicResource AppSubtleBrush}" />
 
-                            <CheckBox Content="文件按类型再分组（文档 / 图片 / 视频…）"
-                                      IsChecked="{Binding GroupFilesByType}" />
-                            <CheckBox Content="包含公共桌面"
+                            <TextBlock Text="收纳根目录" FontSize="11.5" Margin="0,6,0,3" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox Text="{Binding OrganizeRootDirectory, UpdateSourceTrigger=PropertyChanged}"
+                                         VerticalContentAlignment="Center" />
+                                <Button Grid.Column="1" Content="浏览…" Style="{StaticResource GhostButton}"
+                                        Padding="10,4" Margin="6,0,0,0"
+                                        Command="{Binding BrowseOrganizeRootCommand}" />
+                            </Grid>
+                            <TextBlock Text="{Binding DefaultRootHint}" FontSize="10.5" Margin="0,4,0,0"
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource AppSubtleBrush}" />
+
+                            <CheckBox Content="包含公共桌面" Margin="0,8,0,0"
                                       IsChecked="{Binding IncludeCommonDesktop}" />
                             <CheckBox Content="跳过隐藏和系统条目"
                                       IsChecked="{Binding SkipHiddenAndSystem}" />
-
-                            <Grid Margin="0,8,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="64" />
-                                    <ColumnDefinition Width="24" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="64" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-
-                                <TextBlock Text="「今天」阈值" VerticalAlignment="Center" FontSize="11.5" />
-                                <TextBox Grid.Column="1" Text="{Binding BucketTodayHours}" Margin="8,0,0,0"
-                                         VerticalContentAlignment="Center" />
-                                <TextBlock Grid.Column="2" Text="小时" VerticalAlignment="Center" Margin="6,0,0,0"
-                                           FontSize="11" Foreground="{DynamicResource AppSubtleBrush}" />
-                                <TextBlock Grid.Column="3" Text="「本周」阈值" VerticalAlignment="Center"
-                                           FontSize="11.5" Margin="14,0,0,0" />
-                                <TextBox Grid.Column="4" Text="{Binding BucketWeekDays}" Margin="8,0,0,0"
-                                         VerticalContentAlignment="Center" />
-                                <TextBlock Grid.Column="5" Text="天" VerticalAlignment="Center" Margin="6,0,0,0"
-                                           FontSize="11" Foreground="{DynamicResource AppSubtleBrush}" />
-                            </Grid>
+                            <CheckBox Content="新文件自动归类到对应格子（快捷方式除外）" Margin="0,8,0,0"
+                                      IsChecked="{Binding AutoOrganizeNewFiles}" />
 
                             <TextBlock Text="永不移动（每行一个，支持 * 和 ?）" FontSize="11"
                                        Margin="0,10,0,4" TextWrapping="Wrap"
@@ -116,9 +111,9 @@
                             BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1"
                             CornerRadius="4" Padding="12,10" Margin="0,10,0,0">
                         <StackPanel>
-                            <TextBlock Text="窗格" FontSize="12" FontWeight="SemiBold" />
+                            <TextBlock Text="格子" FontSize="12" FontWeight="SemiBold" />
 
-                            <CheckBox Content="拖入窗格时移动文件（否则复制）"
+                            <CheckBox Content="拖入格子时移动文件（否则复制）"
                                       IsChecked="{Binding MoveOnDrop}" />
 
                             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
@@ -147,7 +142,7 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- 底栏 -->
+            
             <Border Grid.Row="2" Background="{DynamicResource AppPanelBrush}"
                     BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="0,1,0,0"
                     Padding="10,8">

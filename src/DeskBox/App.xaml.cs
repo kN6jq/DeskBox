@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -15,16 +14,27 @@ using Hardcodet.Wpf.TaskbarNotification;
 
 namespace DeskBox;
 
-/// <summary>
-/// 应用入口：单实例、托盘、服务装配、主题切换。
-/// </summary>
+
+
+
 public partial class App : Application
 {
     private const string MutexName = @"Local\DeskBox.SingleInstance";
     private const string ActivateEventName = @"Local\DeskBox.Activate";
+    private const string OrganizeEventName = @"Local\DeskBox.Command.Organize";
+    private const string RestoreEventName = @"Local\DeskBox.Command.Restore";
+
+    private enum StartupAction
+    {
+        Show,
+        Organize,
+        Restore
+    }
 
     private Mutex? _mutex;
     private EventWaitHandle? _activateEvent;
+    private EventWaitHandle? _organizeEvent;
+    private EventWaitHandle? _restoreEvent;
     private Thread? _listenerThread;
     private volatile bool _listening;
     private TaskbarIcon? _trayIcon;
@@ -33,6 +43,8 @@ public partial class App : Application
     private IConfigService? _config;
     private IThemeService? _theme;
     private WidgetWindowManager? _widgetManager;
+    private MainViewModel? _mainViewModel;
+    private DesktopAutoOrganizeService? _autoOrganize;
 
     public bool IsExiting => _isExiting;
 
@@ -42,13 +54,15 @@ public partial class App : Application
 
         HookGlobalExceptionHandlers();
 
-        if (!TryAcquireSingleInstance())
+        var action = ParseStartupAction(e.Args);
+
+        if (!TryAcquireSingleInstance(action))
         {
             Shutdown();
             return;
         }
 
-        // ---------- 服务装配（构造注入，无容器依赖） ----------
+        
         var config = new ConfigService();
         var recycleBin = new RecycleBinService();
         var fileOps = new FileOperationService(recycleBin);
@@ -57,7 +71,6 @@ public partial class App : Application
         var organizer = new DesktopOrganizerService(config, locations, fileOps, manifests);
         var shell = new ShellService();
         var icons = new ShellIconService();
-        var recentFiles = new RecentFilesService();
         var autostart = new AutostartService();
         var theme = new ThemeService();
         var store = new WidgetStoreService(config);
@@ -69,11 +82,14 @@ public partial class App : Application
         config.SettingsChanged += OnSettingsChanged;
         theme.Apply(config.Settings.Theme);
 
-        Logger.Info("App", $"DeskBox 启动，版本 {typeof(App).Assembly.GetName().Version}");
+        Logger.Info("App", $"DeskBox 启动，版本 {typeof(App).Assembly.GetName().Version}，动作 {action}");
+
+        
+        new DesktopContextMenuService().Apply(config.Settings.DesktopContextMenu);
 
         store.Load();
 
-        // 删掉的窗格会保留目录；启动时把没人用且为空的空壳目录收掉
+        
         var cleaned = store.CleanupEmptyDirectories();
         if (cleaned > 0)
         {
@@ -81,11 +97,19 @@ public partial class App : Application
         }
 
         var widgetManager = new WidgetWindowManager(
-            config, store, shell, icons, fileOps, recycleBin, recentFiles, dialogs);
+            config, store, shell, icons, fileOps, recycleBin, dialogs);
         _widgetManager = widgetManager;
 
         var mainViewModel = new MainViewModel(
             organizer, manifests, config, shell, store, widgetManager, dialogs, autostart, ExitApplication);
+        _mainViewModel = mainViewModel;
+
+        
+        _autoOrganize = new DesktopAutoOrganizeService(config, locations, fileOps, category =>
+        {
+            Dispatcher.BeginInvoke(new Action(() => _mainViewModel?.HandleAutoOrganized(category)));
+        });
+        _autoOrganize.Apply(config.Settings.AutoOrganizeNewFiles);
 
         var mainWindow = new MainWindow { DataContext = mainViewModel };
         MainWindow = mainWindow;
@@ -94,14 +118,34 @@ public partial class App : Application
 
         widgetManager.OpenSavedWidgets();
 
-        // 启动时不弹主界面：只留托盘图标与已保存的窗格，主界面从托盘按需打开
+        
+        switch (action)
+        {
+            case StartupAction.Organize:
+                Dispatcher.BeginInvoke(new Action(() => mainViewModel.OrganizeCommand.Execute(null)));
+                break;
+            case StartupAction.Restore:
+                Dispatcher.BeginInvoke(new Action(() => mainViewModel.RestoreLastCommand.Execute(null)));
+                break;
+        }
     }
 
-    // ---------------------------------------------------------------- 异常兜底
+    private static StartupAction ParseStartupAction(string[] args)
+    {
+        foreach (var arg in args)
+        {
+            if (arg.Equals("--organize", StringComparison.OrdinalIgnoreCase)) return StartupAction.Organize;
+            if (arg.Equals("--restore", StringComparison.OrdinalIgnoreCase)) return StartupAction.Restore;
+        }
+
+        return StartupAction.Show;
+    }
+
+    
 
     private DateTime _lastUiError = DateTime.MinValue;
 
-    /// <summary>全局异常兜底：任何未处理异常都写日志，UI 线程异常弹提示而不是静默退出。</summary>
+    
     private void HookGlobalExceptionHandlers()
     {
         DispatcherUnhandledException += OnDispatcherUnhandledException;
@@ -130,7 +174,7 @@ public partial class App : Application
         Logger.Error("UI", e.Exception);
         e.Handled = true;
 
-        // 5 秒内连续报错说明状态可能已损坏：提示后退出，避免无限弹窗
+        
         var repeated = (DateTime.Now - _lastUiError).TotalSeconds < 5;
         _lastUiError = DateTime.Now;
 
@@ -151,13 +195,13 @@ public partial class App : Application
         }
         catch
         {
-            // 提示失败时仅保留日志
+            
         }
     }
 
-    // ---------------------------------------------------------------- 单实例
+    
 
-    private bool TryAcquireSingleInstance()
+    private bool TryAcquireSingleInstance(StartupAction action)
     {
         try
         {
@@ -165,24 +209,33 @@ public partial class App : Application
 
             if (!createdNew)
             {
-                // 已有实例：唤醒它并退出
+                
                 try
                 {
-                    if (EventWaitHandle.TryOpenExisting(ActivateEventName, out var existing))
+                    var eventName = action switch
+                    {
+                        StartupAction.Organize => OrganizeEventName,
+                        StartupAction.Restore => RestoreEventName,
+                        _ => ActivateEventName
+                    };
+
+                    if (EventWaitHandle.TryOpenExisting(eventName, out var existing))
                     {
                         existing.Set();
                         existing.Dispose();
                     }
                 }
-                catch (Exception ex)
+                catch (Exception)
                 {
-                    Debug.WriteLine($"[App] 唤醒已有实例失败: {ex.Message}");
                 }
 
                 return false;
             }
 
             _activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ActivateEventName);
+            _organizeEvent = new EventWaitHandle(false, EventResetMode.AutoReset, OrganizeEventName);
+            _restoreEvent = new EventWaitHandle(false, EventResetMode.AutoReset, RestoreEventName);
+
             _listening = true;
             _listenerThread = new Thread(ListenForActivation)
             {
@@ -192,34 +245,45 @@ public partial class App : Application
             _listenerThread.Start();
             return true;
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            // 单实例机制失败不应阻止应用启动
-            Debug.WriteLine($"[App] 单实例初始化失败: {ex.Message}");
+            
             return true;
         }
     }
 
     private void ListenForActivation()
     {
+        var handles = new WaitHandle?[] { _activateEvent, _organizeEvent, _restoreEvent };
+
         while (_listening && _activateEvent is not null)
         {
             try
             {
-                if (!_activateEvent.WaitOne(1000)) continue;
+                var signaled = WaitHandle.WaitAny(handles!, 1000);
                 if (!_listening) break;
 
-                Dispatcher.BeginInvoke(new Action(ShowMainWindow));
+                switch (signaled)
+                {
+                    case 0:
+                        Dispatcher.BeginInvoke(new Action(ShowMainWindow));
+                        break;
+                    case 1:
+                        Dispatcher.BeginInvoke(new Action(() => _mainViewModel?.OrganizeCommand.Execute(null)));
+                        break;
+                    case 2:
+                        Dispatcher.BeginInvoke(new Action(() => _mainViewModel?.RestoreLastCommand.Execute(null)));
+                        break;
+                }
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                Debug.WriteLine($"[App] 激活监听失败: {ex.Message}");
                 break;
             }
         }
     }
 
-    // ---------------------------------------------------------------- 托盘
+    
 
     private void CreateTrayIcon(MainViewModel mainViewModel)
     {
@@ -249,7 +313,7 @@ public partial class App : Application
         _trayIcon.TrayMouseDoubleClick += (_, _) => ShowMainWindow();
     }
 
-    /// <summary>运行时绘制托盘图标（避免额外资源依赖）。</summary>
+    
     private static ImageSource CreateTrayIconSource()
     {
         var visual = new DrawingVisual();
@@ -272,7 +336,7 @@ public partial class App : Application
         return bitmap;
     }
 
-    // ---------------------------------------------------------------- 窗口/设置
+    
 
     public void ShowMainWindow()
     {
@@ -295,6 +359,7 @@ public partial class App : Application
 
         _theme?.Apply(_config.Settings.Theme);
         _widgetManager?.ApplyAppearance();
+        _autoOrganize?.Apply(_config.Settings.AutoOrganizeNewFiles);
     }
 
     public void ExitApplication()
@@ -304,6 +369,9 @@ public partial class App : Application
 
         _trayIcon?.Dispose();
         _trayIcon = null;
+
+        _autoOrganize?.Dispose();
+        _autoOrganize = null;
 
         _widgetManager?.Dispose();
         _widgetManager = null;
@@ -317,8 +385,13 @@ public partial class App : Application
     {
         _listening = false;
         _activateEvent?.Set();
+
         _activateEvent?.Dispose();
+        _organizeEvent?.Dispose();
+        _restoreEvent?.Dispose();
         _activateEvent = null;
+        _organizeEvent = null;
+        _restoreEvent = null;
 
         try
         {
@@ -326,7 +399,7 @@ public partial class App : Application
         }
         catch (ApplicationException)
         {
-            // 非当前线程持有，忽略
+            
         }
         finally
         {

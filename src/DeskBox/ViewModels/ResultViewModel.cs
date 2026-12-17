@@ -3,7 +3,7 @@ using DeskBox.Models;
 
 namespace DeskBox.ViewModels;
 
-/// <summary>结果明细中的一行。</summary>
+
 public sealed class ResultRowViewModel
 {
     public string Name { get; init; } = string.Empty;
@@ -12,7 +12,7 @@ public sealed class ResultRowViewModel
     public string PathText { get; init; } = string.Empty;
 }
 
-/// <summary>整理/还原完成后的摘要与明细。</summary>
+
 public sealed class ResultViewModel
 {
     public string Title { get; init; } = string.Empty;
@@ -21,14 +21,23 @@ public sealed class ResultViewModel
 
     public ObservableCollection<ResultRowViewModel> Rows { get; } = new();
 
-    public bool HasRows => Rows.Count > 0;
+    
+    public int RetryableCount { get; private set; }
+
+    public bool CanRetry => RetryableCount > 0;
+
+    public string RetryButtonText => $"重试失败项 ({RetryableCount})";
+
+    
+    public bool RetryRequested { get; set; }
 
     public static ResultViewModel FromOrganize(OrganizeResult result)
     {
         var viewModel = new ResultViewModel
         {
             Title = "整理完成",
-            Summary = $"成功 {result.Succeeded} 项，跳过 {result.Skipped} 项，失败 {result.Failed} 项"
+            Summary = $"成功 {result.Succeeded} 项，跳过 {result.Skipped} 项，失败 {result.Failed} 项",
+            RetryableCount = result.Manifest.Entries.Count(e => e.Status is "已跳过" or "失败")
         };
 
         foreach (var entry in result.Manifest.Entries)

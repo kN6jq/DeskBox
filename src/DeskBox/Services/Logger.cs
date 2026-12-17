@@ -2,10 +2,10 @@ using System.IO;
 
 namespace DeskBox.Services;
 
-/// <summary>
-/// 轻量文件日志：写入 %APPDATA%\DeskBox\logs\deskbox-yyyyMMdd.log。
-/// 仅用于故障排查，失败时静默忽略，绝不影响主流程。
-/// </summary>
+
+
+
+
 public static class Logger
 {
     private static readonly object Gate = new();
@@ -14,7 +14,7 @@ public static class Logger
 
     private static DateTime _lastCleanup = DateTime.MinValue;
 
-    /// <summary>日志目录（用于在错误提示里告知用户去哪里找）。</summary>
+    
     public static string Folder => LogDirectory;
 
     public static void Info(string scope, string message) => Write("INFO", scope, message);
@@ -39,11 +39,11 @@ public static class Logger
         }
         catch
         {
-            // 日志失败不影响功能
+            
         }
     }
 
-    /// <summary>每天最多清理一次，只保留最近 14 天。</summary>
+    
     private static void CleanupExpiredLogs()
     {
         if ((DateTime.Now - _lastCleanup).TotalHours < 24) return;
@@ -62,7 +62,7 @@ public static class Logger
         }
         catch
         {
-            // 忽略清理失败
+            
         }
     }
 }

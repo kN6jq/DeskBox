@@ -3,7 +3,7 @@ using System.Windows.Input;
 
 namespace DeskBox.Views;
 
-/// <summary>设置窗口。</summary>
+
 public partial class SettingsWindow : Window
 {
     public SettingsWindow() => InitializeComponent();
@@ -18,7 +18,7 @@ public partial class SettingsWindow : Window
         }
         catch (InvalidOperationException)
         {
-            // 鼠标已释放，忽略
+            
         }
     }
 

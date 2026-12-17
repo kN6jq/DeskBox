@@ -5,7 +5,7 @@ using Microsoft.Win32;
 
 namespace DeskBox.Services;
 
-/// <summary>基于 WPF 窗口的对话框实现（ViewModel 通过接口间接调用）。</summary>
+
 public sealed class DialogService : IDialogService
 {
     public bool? ShowOrganizePreview(OrganizePreviewViewModel viewModel)
@@ -92,8 +92,8 @@ public sealed class DialogService : IDialogService
 
     private static Window? GetOwner()
     {
-        // 主界面默认隐藏（启动只留托盘与窗格），不把对话框挂到窗格上，
-        // 主界面不可见时按无 owner 处理（居中显示、进任务栏）。
+        
+        
         var main = Application.Current?.MainWindow;
         return main is { IsVisible: true } ? main : null;
     }

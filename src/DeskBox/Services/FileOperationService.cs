@@ -1,8 +1,7 @@
-using System.Diagnostics;
 
 namespace DeskBox.Services;
 
-/// <summary>移动/复制的结果；IsRecoverable 表示可恢复错误（被占用/权限不足，可稍后重试）。</summary>
+
 public sealed record MoveOutcome(
     bool Success,
     string FinalTarget,
@@ -10,26 +9,26 @@ public sealed record MoveOutcome(
     string? Error,
     bool IsRecoverable = false);
 
-/// <summary>
-/// 文件系统操作：同名冲突自动追加 (1)(2)...，跨盘移动失败回退为「复制 + 源进回收站」。
-/// </summary>
+
+
+
 public interface IFileOperationService
 {
     bool Exists(string path);
 
-    /// <summary>返回一个不冲突的路径（已存在则追加 (n)）。</summary>
+    
     string ResolveUniquePath(string desiredPath, bool isDirectory);
 
-    /// <summary>移动单个文件/文件夹到指定目标路径（冲突时自动改名，绝不覆盖）。</summary>
+    
     MoveOutcome Move(string source, string target, bool isDirectory);
 
-    /// <summary>复制单个文件/文件夹到目标目录（冲突时自动改名）。</summary>
+    
     MoveOutcome CopyInto(string source, string targetDirectory, bool isDirectory);
 }
 
 public sealed class FileOperationService : IFileOperationService
 {
-    /// <summary>ERROR_NOT_SAME_DEVICE</summary>
+    
     private const int ErrorNotSameDevice = 17;
 
     private readonly IRecycleBinService _recycleBin;
@@ -56,7 +55,7 @@ public sealed class FileOperationService : IFileOperationService
             if (!Exists(candidate)) return candidate;
         }
 
-        // 极端情况：附加时间戳兜底
+        
         return Path.Combine(directory, $"{baseName} ({DateTime.Now:yyyyMMddHHmmssfff}){extension}");
     }
 
@@ -65,7 +64,7 @@ public sealed class FileOperationService : IFileOperationService
         if (!Exists(source))
             return new MoveOutcome(false, target, false, "源不存在");
 
-        // 跨盘符：直接「复制 + 源进回收站」，避免依赖 File.Move 的内部实现（可能会永久删除源）
+        
         if (!IsSameVolume(source, target))
         {
             return CopyThenRecycle(source, target, isDirectory);
@@ -83,12 +82,11 @@ public sealed class FileOperationService : IFileOperationService
         }
         catch (IOException ex) when ((ex.HResult & 0xFFFF) == ErrorNotSameDevice)
         {
-            // 跨盘符：复制到目标，再把源送进回收站
+            
             return CopyThenRecycle(source, target, isDirectory);
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[FileOperation] 移动失败 {source} -> {target}: {ex.Message}");
             return new MoveOutcome(false, target, false, Describe(ex), IsRecoverableError(ex));
         }
     }
@@ -113,7 +111,6 @@ public sealed class FileOperationService : IFileOperationService
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[FileOperation] 复制失败 {source}: {ex.Message}");
             return new MoveOutcome(false, targetDirectory, false, Describe(ex), IsRecoverableError(ex));
         }
     }
@@ -137,16 +134,15 @@ public sealed class FileOperationService : IFileOperationService
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[FileOperation] 跨盘回退失败 {source}: {ex.Message}");
             return new MoveOutcome(false, target, true, Describe(ex), IsRecoverableError(ex));
         }
     }
 
-    /// <summary>IOException / UnauthorizedAccess 属于可恢复错误（占用、权限），其余按不可恢复处理。</summary>
+    
     private static bool IsRecoverableError(Exception ex) =>
         ex is IOException or UnauthorizedAccessException;
 
-    /// <summary>判断源与目标是否在同一盘符/卷（保证跨盘一律走回收站回退）。</summary>
+    
     private static bool IsSameVolume(string source, string target)
     {
         try
@@ -173,7 +169,7 @@ public sealed class FileOperationService : IFileOperationService
 
         foreach (var file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
         {
-            // 路径穿越防护：相对路径必须在 source 之下
+            
             var relative = Path.GetRelativePath(source, file);
             if (relative.StartsWith("..", StringComparison.Ordinal)) continue;
 

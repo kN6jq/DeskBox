@@ -5,16 +5,17 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 using DeskBox.Services;
 using DeskBox.ViewModels;
 
 namespace DeskBox.Views;
 
-/// <summary>
-/// 自定义小窗窗口：无边框置顶、可拖动、可折叠（带动画）、拖入归档、拖出导出。
-/// 关闭按钮 = 隐藏到托盘，不销毁。
-/// </summary>
+
+
+
+
 public partial class WidgetPanelWindow : Window
 {
     private const double CollapsedHeight = 50;
@@ -27,19 +28,30 @@ public partial class WidgetPanelWindow : Window
     private const uint SwpNoMove = 0x0002;
     private const uint SwpNoActivate = 0x0010;
 
+    private const int GwlExStyle = -20;
+    private const int WsExToolWindow = 0x00000080;
+    private const int WsExAppWindow = 0x00040000;
+
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(
         IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
     private readonly WidgetPanelViewModel _viewModel;
     private double _expandedHeight;
     private double _expandedWidth;
     private bool _forceClose;
-    private bool _suppressClick;
     private bool _potentialDrag;
     private bool _autoExpanded;
     private bool _menuOpen;
     private Point _dragStart;
+    private DispatcherTimer? _restoreTimer;
+    private int _restoreAttempts;
 
     public WidgetPanelWindow(WidgetPanelViewModel viewModel)
     {
@@ -60,38 +72,70 @@ public partial class WidgetPanelWindow : Window
         Closing += OnClosing;
         Closed += OnClosed;
 
-        // 换显示器/改缩放比例后把窗格收回可见区域
+        
         DpiChanged += (_, _) => ReclampToScreen();
         StateChanged += OnWindowStateChanged;
     }
 
-    /// <summary>
-    /// 任务栏「显示桌面」/Win+D 会最小化所有顶层窗口。窗格在任务栏没有入口
-    /// （ShowInTaskbar=False），最小化后用户无法找回，所以立即还原为正常状态。
-    /// </summary>
+    
+    
+    
+    
     private void OnWindowStateChanged(object? sender, EventArgs e)
     {
         if (_forceClose || WindowState != WindowState.Minimized) return;
 
-        Dispatcher.BeginInvoke(new Action(() =>
-        {
-            if (_forceClose || WindowState != WindowState.Minimized) return;
+        
+        Dispatcher.BeginInvoke(new Action(TryRestoreFromMinimize), DispatcherPriority.Background);
 
-            WindowState = WindowState.Normal;
-
-            // 还原后按记忆中的展开/折叠尺寸重新套用，避免系统还原成中间尺寸
-            ApplyCollapsedState();
-        }), DispatcherPriority.Background);
+        
+        
+        _restoreAttempts = 0;
+        _restoreTimer ??= CreateRestoreTimer();
+        _restoreTimer.Stop();
+        _restoreTimer.Start();
     }
 
-    /// <summary>恢复上次的位置、尺寸与折叠状态。</summary>
+    private DispatcherTimer CreateRestoreTimer()
+    {
+        var timer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(120)
+        };
+
+        timer.Tick += (_, _) =>
+        {
+            _restoreAttempts++;
+            if (_forceClose || WindowState != WindowState.Minimized || _restoreAttempts >= 6)
+            {
+                timer.Stop();
+                return;
+            }
+
+            TryRestoreFromMinimize();
+        };
+
+        return timer;
+    }
+
+    private void TryRestoreFromMinimize()
+    {
+        if (_forceClose || WindowState != WindowState.Minimized) return;
+
+        WindowState = WindowState.Normal;
+
+        
+        ApplyCollapsedState();
+    }
+
+    
     private void ApplyLayout()
     {
-        // 展开宽度按用户拖动结果记忆；折叠时所有窗格统一为同一尺寸
+        
         _expandedWidth = Math.Max(MinWidth, _viewModel.LayoutWidth);
         _expandedHeight = Math.Max(MinExpandedHeight, _viewModel.LayoutHeight);
 
-        // 布局可能来自另一台机器/另一块屏幕，先收敛到当前屏幕范围
+        
         var (left, top, right, bottom) = VirtualBounds();
         _expandedWidth = Clamp(_expandedWidth, MinWidth, Math.Max(MinWidth, right - left - 24));
         _expandedHeight = Clamp(_expandedHeight, MinExpandedHeight, Math.Max(MinExpandedHeight, bottom - top - 24));
@@ -107,10 +151,10 @@ public partial class WidgetPanelWindow : Window
         ApplyAppearance();
     }
 
-    /// <summary>
-    /// 显示设置变化（分辨率、缩放、显示器拔插）后重新适配：
-    /// 尺寸不超过当前屏幕，位置回到可见区域内，并写回布局。
-    /// </summary>
+    
+    
+    
+    
     public void ReclampToScreen()
     {
         var (left, top, right, bottom) = VirtualBounds();
@@ -126,16 +170,70 @@ public partial class WidgetPanelWindow : Window
         _viewModel.PersistLayout();
     }
 
-    /// <summary>
-    /// 点任务栏「显示桌面」后系统会把普通窗口从桌面视图里隐藏，只有置顶窗口保留。
-    /// 前台是桌面时临时置顶让窗格继续可见；离开桌面后取消置顶，避免平时压住其它程序。
-    /// </summary>
-    public void SetDesktopTopmost(bool topmost)
+    
+    public IntPtr Handle => new WindowInteropHelper(this).Handle;
+
+    protected override void OnSourceInitialized(EventArgs e)
     {
-        var handle = new WindowInteropHelper(this).Handle;
+        base.OnSourceInitialized(e);
+        ApplyToolWindowStyle();
+    }
+
+    
+    
+    
+    
+    private void ApplyToolWindowStyle()
+    {
+        var handle = Handle;
         if (handle == IntPtr.Zero) return;
 
-        SetWindowPos(handle, topmost ? HwndTopmost : HwndNotTopmost, 0, 0, 0, 0,
+        var exStyle = GetWindowLong(handle, GwlExStyle);
+        var updated = (exStyle | WsExToolWindow) & ~WsExAppWindow;
+        if (updated != exStyle)
+        {
+            SetWindowLong(handle, GwlExStyle, updated);
+        }
+    }
+
+    
+    
+    
+    public void PlaceOnDesktopTop()
+    {
+        if (_forceClose) return;
+
+        
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = WindowState.Normal;
+            ApplyCollapsedState();
+        }
+
+        var handle = Handle;
+        if (handle == IntPtr.Zero) return;
+
+        SetWindowPos(handle, HwndTopmost, 0, 0, 0, 0,
+            SwpNoMove | SwpNoSize | SwpNoActivate);
+    }
+
+    
+    
+    
+    
+    
+    public void PlaceBehindWindow(IntPtr frontWindow)
+    {
+        var handle = Handle;
+        if (handle == IntPtr.Zero) return;
+
+        
+        
+        SetWindowPos(handle, HwndNotTopmost, 0, 0, 0, 0,
+            SwpNoMove | SwpNoSize | SwpNoActivate);
+
+        
+        SetWindowPos(handle, frontWindow, 0, 0, 0, 0,
             SwpNoMove | SwpNoSize | SwpNoActivate);
     }
 
@@ -165,7 +263,7 @@ public partial class WidgetPanelWindow : Window
     {
         _forceClose = true;
 
-        // 退出前确保最新位置/尺寸已落盘（折叠时宽度/高度记展开态的值）
+        
         _viewModel.UpdateLayout(Left, Top, _expandedWidth,
             _viewModel.IsCollapsed ? _expandedHeight : Height);
         _viewModel.PersistLayout();
@@ -194,21 +292,21 @@ public partial class WidgetPanelWindow : Window
     {
         if (_forceClose || WindowState == WindowState.Minimized) return;
 
-        // 只落盘位置和「用户拖出来的尺寸」；折叠态/动画中间态不参与计算，
-        // 否则会把 220 宽的折叠条误记成展开宽度。
+        
+        
         _viewModel.UpdateLayout(Left, Top, _expandedWidth, _expandedHeight);
     }
 
-    /// <summary>折叠状态下鼠标移入自动展开。</summary>
+    
     private void OnMouseEnter(object sender, MouseEventArgs e)
     {
         if (!_viewModel.IsCollapsed) return;
 
         _autoExpanded = true;
-        _viewModel.IsCollapsed = false;
+        _viewModel.SetCollapsed(false, persist: false);
     }
 
-    /// <summary>鼠标移出后收回自动展开的窗格（拖拽中、右键菜单打开时不收起）。</summary>
+    
     private void OnMouseLeave(object sender, MouseEventArgs e)
     {
         if (!_autoExpanded) return;
@@ -218,13 +316,13 @@ public partial class WidgetPanelWindow : Window
         _autoExpanded = false;
         if (!_viewModel.IsCollapsed)
         {
-            _viewModel.IsCollapsed = true;
+            _viewModel.SetCollapsed(true, persist: false);
         }
     }
 
     private void Menu_Opened(object? sender, RoutedEventArgs e) => _menuOpen = true;
 
-    /// <summary>菜单关闭后再判断鼠标是否还在窗格上，避免菜单弹出即收起。</summary>
+    
     private void Menu_Closed(object? sender, RoutedEventArgs e) => EndMenuInteraction();
 
     private void EndMenuInteraction()
@@ -236,7 +334,7 @@ public partial class WidgetPanelWindow : Window
         _autoExpanded = false;
         if (!_viewModel.IsCollapsed)
         {
-            _viewModel.IsCollapsed = true;
+            _viewModel.SetCollapsed(true, persist: false);
         }
     }
 
@@ -245,6 +343,19 @@ public partial class WidgetPanelWindow : Window
         if (sender is not FrameworkElement { DataContext: WidgetFileItemViewModel item }) return;
 
         e.Handled = true;
+
+        
+        if (!item.IsSelected)
+        {
+            _viewModel.SelectItem(item);
+        }
+
+        if (_viewModel.SelectedCount > 1)
+        {
+            ShowBatchContextMenu();
+            return;
+        }
+
         _menuOpen = true;
 
         try
@@ -261,7 +372,147 @@ public partial class WidgetPanelWindow : Window
         }
     }
 
-    /// <summary>折叠/展开时切换尺寸：折叠统一收窄为窄条，展开恢复用户拖出的宽高。</summary>
+    private void ShowBatchContextMenu()
+    {
+        var count = _viewModel.SelectedCount;
+
+        MenuItem Item(string header, Action action)
+        {
+            var menuItem = new MenuItem { Header = header };
+            menuItem.Click += (_, _) => action();
+            return menuItem;
+        }
+
+        var menu = new ContextMenu();
+        menu.Items.Add(Item($"打开选中的 {count} 项", () => _viewModel.OpenSelected()));
+        menu.Items.Add(Item("复制路径", () => _viewModel.CopySelectedPaths()));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("从格子移除（不删文件）", () => _viewModel.HideSelected()));
+        menu.Items.Add(Item("删除到回收站", () => _viewModel.DeleteSelected()));
+
+        menu.PlacementTarget = this;
+        menu.IsOpen = true;
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if ((Keyboard.Modifiers & ModifierKeys.Control) != 0 && e.Key == Key.A)
+        {
+            _viewModel.SelectAll();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            _viewModel.ClearSelection();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Delete && _viewModel.HasSelection)
+        {
+            _viewModel.DeleteSelected();
+            e.Handled = true;
+        }
+    }
+
+    private void Window_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        
+        if ((e.OriginalSource as FrameworkElement)?.DataContext is WidgetFileItemViewModel) return;
+
+        if (_viewModel.HasSelection)
+        {
+            _viewModel.ClearSelection();
+        }
+    }
+
+    
+
+    private bool _rubberBanding;
+    private Point _rubberStart;
+    private bool _rubberAdditive;
+
+    private void Content_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if ((e.OriginalSource as FrameworkElement)?.DataContext is WidgetFileItemViewModel) return;
+        if (FindAncestor<ScrollBar>(e.OriginalSource as DependencyObject) is not null) return;
+
+        _rubberBanding = true;
+        _rubberAdditive = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+        _rubberStart = e.GetPosition(ContentRoot);
+
+        SelectionRect.Visibility = Visibility.Collapsed;
+        ContentRoot.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void Content_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_rubberBanding) return;
+
+        var current = e.GetPosition(ContentRoot);
+        var rect = new Rect(_rubberStart, current);
+
+        if (rect.Width < 3 && rect.Height < 3) return;
+
+        Canvas.SetLeft(SelectionRect, rect.Left);
+        Canvas.SetTop(SelectionRect, rect.Top);
+        SelectionRect.Width = rect.Width;
+        SelectionRect.Height = rect.Height;
+        SelectionRect.Visibility = Visibility.Visible;
+    }
+
+    private void Content_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_rubberBanding) return;
+        _rubberBanding = false;
+        ContentRoot.ReleaseMouseCapture();
+
+        var wasVisible = SelectionRect.Visibility == Visibility.Visible;
+        SelectionRect.Visibility = Visibility.Collapsed;
+
+        if (!wasVisible)
+        {
+            
+            if (!_rubberAdditive) _viewModel.ClearSelection();
+            return;
+        }
+
+        var end = e.GetPosition(ContentRoot);
+        var band = new Rect(_rubberStart, end);
+
+        var hits = new List<WidgetFileItemViewModel>();
+        foreach (var item in _viewModel.Items)
+        {
+            if (ItemsHost.ItemContainerGenerator.ContainerFromItem(item) is not FrameworkElement container) continue;
+            if (!container.IsVisible) continue;
+
+            try
+            {
+                var origin = container.TransformToAncestor(ContentRoot).Transform(new Point(0, 0));
+                var bounds = new Rect(origin, new Size(container.ActualWidth, container.ActualHeight));
+                if (band.IntersectsWith(bounds)) hits.Add(item);
+            }
+            catch (InvalidOperationException)
+            {
+                
+            }
+        }
+
+        _viewModel.ApplyRubberBandSelection(hits, _rubberAdditive);
+        e.Handled = true;
+    }
+
+    private static T? FindAncestor<T>(DependencyObject? source) where T : DependencyObject
+    {
+        while (source is not null)
+        {
+            if (source is T match) return match;
+            source = VisualTreeHelper.GetParent(source);
+        }
+
+        return null;
+    }
+
+    
     private void ApplyCollapsedState()
     {
         var targetHeight = _viewModel.IsCollapsed
@@ -272,14 +523,14 @@ public partial class WidgetPanelWindow : Window
             ? CollapsedWidth
             : Math.Max(MinWidth, _expandedWidth);
 
-        // 直接切尺寸：动画窗口宽高时 WPF 会停在中间帧（表现为展开后仍是窄条、收起后高度不齐）
+        
         Width = targetWidth;
         Height = targetHeight;
 
         _viewModel.PersistLayout();
     }
 
-    // ------------------------------------------------------------- 拖动 / 缩放
+    
 
     private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
@@ -297,7 +548,40 @@ public partial class WidgetPanelWindow : Window
         }
         catch (InvalidOperationException)
         {
-            // 鼠标已释放
+            
+            return;
+        }
+
+        
+        SnapAndAvoidOverlap();
+    }
+
+    
+    private void SnapAndAvoidOverlap()
+    {
+        var (left, top, right, bottom) = VirtualBounds();
+        var bounds = new Rect(left, top, Math.Max(0, right - left), Math.Max(0, bottom - top));
+
+        var others = new List<Rect>();
+        foreach (Window window in Application.Current.Windows)
+        {
+            if (ReferenceEquals(window, this) || window is not WidgetPanelWindow other || !other.IsVisible) continue;
+
+            others.Add(new Rect(other.Left, other.Top,
+                other.ActualWidth > 0 ? other.ActualWidth : other.Width,
+                other.ActualHeight > 0 ? other.ActualHeight : other.Height));
+        }
+
+        var width = ActualWidth > 0 ? ActualWidth : Width;
+        var height = ActualHeight > 0 ? ActualHeight : Height;
+
+        var (snappedLeft, snappedTop) = GridSnapRules.SnapAndAvoid(Left, Top, width, height, bounds, others);
+
+        if (Math.Abs(snappedLeft - Left) > 0.1 || Math.Abs(snappedTop - Top) > 0.1)
+        {
+            Left = snappedLeft;
+            Top = snappedTop;
+            _viewModel.PersistLayout();
         }
     }
 
@@ -333,7 +617,7 @@ public partial class WidgetPanelWindow : Window
         _viewModel.UpdateLayout(Left, Top, _expandedWidth, _expandedHeight);
     }
 
-    // ------------------------------------------------------------- 拖入 / 拖出
+    
 
     private void Window_DragOver(object sender, DragEventArgs e)
     {
@@ -363,7 +647,6 @@ public partial class WidgetPanelWindow : Window
     {
         _dragStart = e.GetPosition(this);
         _potentialDrag = true;
-        _suppressClick = false;
     }
 
     private void Item_PreviewMouseMove(object sender, MouseEventArgs e)
@@ -375,35 +658,44 @@ public partial class WidgetPanelWindow : Window
         if (Math.Abs(position.X - _dragStart.X) < 5 && Math.Abs(position.Y - _dragStart.Y) < 5) return;
 
         _potentialDrag = false;
-        _suppressClick = true;
 
         try
         {
-            var data = new DataObject(DataFormats.FileDrop, new[] { item.FullPath });
+            
+            var paths = _viewModel.GetSelectedItems().Select(i => i.FullPath).ToList();
+            if (!paths.Contains(item.FullPath, StringComparer.OrdinalIgnoreCase))
+            {
+                paths = new List<string> { item.FullPath };
+            }
+
+            var data = new DataObject(DataFormats.FileDrop, paths.ToArray());
             DragDrop.DoDragDrop(this, data,
                 DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
         }
         catch (Exception)
         {
-            // 拖拽被系统取消，忽略
+            
         }
     }
 
-    private void Item_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    
+    private void Item_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (_suppressClick)
+        if (sender is not FrameworkElement { DataContext: WidgetFileItemViewModel item }) return;
+
+        if (e.ClickCount == 2)
         {
-            _suppressClick = false;
+            item.OpenCommand.Execute(null);
+            e.Handled = true;
             return;
         }
 
-        if (sender is FrameworkElement { DataContext: WidgetFileItemViewModel item })
-        {
-            item.OpenCommand.Execute(null);
-        }
+        var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+        var shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        _viewModel.HandleItemClick(item, ctrl, shift);
     }
 
-    // ------------------------------------------------------------- 关闭 = 隐藏
+    
 
     private void OnClosing(object? sender, CancelEventArgs e)
     {
@@ -417,6 +709,9 @@ public partial class WidgetPanelWindow : Window
 
     private void OnClosed(object? sender, EventArgs e)
     {
+        _restoreTimer?.Stop();
+        _restoreTimer = null;
+
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         _viewModel.HideRequested -= OnHideRequested;
         LocationChanged -= OnLayoutChanged;

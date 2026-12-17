@@ -3,7 +3,7 @@ using System.Windows.Input;
 
 namespace DeskBox.Views;
 
-/// <summary>单行文本输入对话框（用于重命名等）。</summary>
+
 public partial class InputDialogWindow : Window
 {
     public InputDialogWindow() : this("输入", "请输入：", string.Empty)

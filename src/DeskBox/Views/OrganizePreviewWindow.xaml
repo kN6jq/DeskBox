@@ -97,13 +97,9 @@
                        Foreground="{DynamicResource AppSubtleBrush}" TextWrapping="Wrap" />
             <TextBlock FontSize="10.5" Margin="0,3,0,0" TextWrapping="Wrap"
                        Foreground="{DynamicResource AppSubtleBrush}">
-                <Run Text="文件夹窗格：" />
-                <Run Text="{Binding FolderTarget, Mode=OneWay}" />
-            </TextBlock>
-            <TextBlock FontSize="10.5" Margin="0,1,0,0" TextWrapping="Wrap"
-                       Foreground="{DynamicResource AppSubtleBrush}">
-                <Run Text="文件窗格：" />
-                <Run Text="{Binding FileTarget, Mode=OneWay}" />
+                <Run Text="收纳根目录：" />
+                <Run Text="{Binding RootDirectory, Mode=OneWay}" />
+                <Run Text="（文件按类型进入 文档 / 图片 / 视频 / 文件夹… 分类格子，快捷方式保留在桌面）" />
             </TextBlock>
         </StackPanel>
 

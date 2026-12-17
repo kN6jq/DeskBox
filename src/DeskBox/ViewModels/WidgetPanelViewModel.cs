@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Threading;
@@ -7,13 +6,12 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DeskBox.Models;
 using DeskBox.Services;
-using Microsoft.Win32;
 
 namespace DeskBox.ViewModels;
 
-/// <summary>
-/// 单个自定义小窗的 ViewModel：绑定目录、时间分桶列表、钉住文件夹、拖入处理与布局持久化。
-/// </summary>
+
+
+
 public sealed partial class WidgetPanelViewModel : ObservableObject, IDisposable
 {
     private readonly WidgetLayout _layout;
@@ -23,15 +21,16 @@ public sealed partial class WidgetPanelViewModel : ObservableObject, IDisposable
     private readonly IShellIconService _icons;
     private readonly IFileOperationService _fileOps;
     private readonly IRecycleBinService _recycleBin;
-    private readonly IRecentFilesService _recentFiles;
     private readonly IDialogService _dialogs;
 
     private FileSystemWatcher? _watcher;
     private DispatcherTimer? _refreshTimer;
     private DispatcherTimer? _saveTimer;
+    private WidgetFileItemViewModel? _selectionAnchor;
+    private bool _suppressPersist;
     private bool _disposed;
 
-    /// <summary>请求隐藏窗口（关闭按钮 = 隐藏到托盘，不销毁）。</summary>
+    
     public event EventHandler? HideRequested;
 
     public WidgetPanelViewModel(
@@ -42,7 +41,6 @@ public sealed partial class WidgetPanelViewModel : ObservableObject, IDisposable
         IShellIconService icons,
         IFileOperationService fileOps,
         IRecycleBinService recycleBin,
-        IRecentFilesService recentFiles,
         IDialogService dialogs)
     {
         _layout = layout;
@@ -52,13 +50,10 @@ public sealed partial class WidgetPanelViewModel : ObservableObject, IDisposable
         _icons = icons;
         _fileOps = fileOps;
         _recycleBin = recycleBin;
-        _recentFiles = recentFiles;
         _dialogs = dialogs;
 
         _isCollapsed = layout.IsCollapsed;
-        UseRecentSource = layout.UseRecentSource;
 
-        RebuildPinnedFolders();
         LoadItems();
         StartWatcher();
     }
@@ -75,10 +70,10 @@ public sealed partial class WidgetPanelViewModel : ObservableObject, IDisposable
 
     public double LayoutHeight => _layout.Height;
 
-    /// <summary>面板不透明度（来自设置）。</summary>
+    
     public double PanelOpacity => Math.Clamp(_config.Settings.PanelOpacity, 0.5, 1.0);
 
-    /// <summary>拖入行为是否为「移动」（用于拖拽光标反馈）。</summary>
+    
     public bool DragInIsMove => _config.Settings.DragInBehavior == DragInBehavior.Move;
 
     public void RefreshTitle() => OnPropertyChanged(nameof(Title));
@@ -90,6 +85,8 @@ public sealed partial class WidgetPanelViewModel : ObservableObject, IDisposable
     }
 
     public string CollapseToolTip => IsCollapsed ? "展开" : "折叠";
+
+    public string CountText => $"{Items.Count} 项";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CollapseGlyph))]
@@ -104,33 +101,42 @@ public sealed partial class WidgetPanelViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _hasItems;
 
-    [ObservableProperty]
-    private bool _useRecentSource;
-
-    public ObservableCollection<BucketGroupViewModel> Groups { get; } = new();
-
-    public ObservableCollection<PinnedFolderViewModel> PinnedFolders { get; } = new();
-
-    partial void OnUseRecentSourceChanged(bool value)
-    {
-        _layout.UseRecentSource = value;
-        _store.Save();
-        LoadItems();
-    }
+    public ObservableCollection<WidgetFileItemViewModel> Items { get; } = new();
 
     partial void OnIsCollapsedChanged(bool value)
     {
         _layout.IsCollapsed = value;
-        ScheduleSave();
+        if (!_suppressPersist) ScheduleSave();
     }
 
-    /// <summary>扫描绑定目录（可附加系统最近），按修改时间分桶。</summary>
+    
+    
+    
+    
+    public void SetCollapsed(bool collapsed, bool persist)
+    {
+        _suppressPersist = !persist;
+        try
+        {
+            if (IsCollapsed != collapsed) IsCollapsed = collapsed;
+        }
+        finally
+        {
+            _suppressPersist = false;
+        }
+
+        if (persist)
+        {
+            _layout.IsCollapsed = collapsed;
+            PersistLayout();
+        }
+    }
+
+    
     public void LoadItems()
     {
         if (_disposed) return;
 
-        var settings = _config.Settings;
-        var now = DateTime.Now;
         var entries = new List<FileEntry>();
 
         if (Directory.Exists(DirectoryPath))
@@ -159,72 +165,198 @@ public sealed partial class WidgetPanelViewModel : ObservableObject, IDisposable
                     entries.Add(new FileEntry(info.FullName, FileEntry.ToDisplayName(info), isDirectory, size, info.LastWriteTime));
                 }
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                StatusText = $"读取目录失败：{ex.Message}";
             }
         }
 
-        if (UseRecentSource)
+        var sorted = SortEntries(entries);
+
+        Items.Clear();
+        foreach (var entry in sorted)
         {
-            foreach (var path in _recentFiles.GetRecentTargets())
-            {
-                if (_layout.HiddenPaths.Contains(path, StringComparer.OrdinalIgnoreCase)) continue;
-                if (entries.Any(e => e.FullPath.Equals(path, StringComparison.OrdinalIgnoreCase))) continue;
-
-                try
-                {
-                    var info = new FileInfo(path);
-                    if (!info.Exists) continue;
-                    entries.Add(new FileEntry(info.FullName, FileEntry.ToDisplayName(info), false, info.Length, info.LastWriteTime));
-                }
-                catch (Exception ex)
-                {
-                    Debug.WriteLine($"[Widget] 读取最近文件 {path} 失败: {ex.Message}");
-                }
-            }
+            Items.Add(new WidgetFileItemViewModel(entry, this, _shell, _icons));
         }
 
-        var ordered = entries.OrderByDescending(e => e.Modified).ToList();
-
-        Groups.Clear();
-
-        foreach (var bucket in new[] { FileBucket.Today, FileBucket.ThisWeek, FileBucket.Earlier })
-        {
-            var bucketEntries = ordered
-                .Where(e => TimeBucketCalculator.BucketOf(
-                    e.Modified, now, settings.BucketTodayHours, settings.BucketWeekDays) == bucket)
-                .ToList();
-
-            if (bucketEntries.Count == 0) continue;
-
-            var group = new BucketGroupViewModel(TimeBucketCalculator.DisplayName(bucket));
-
-            foreach (var entry in bucketEntries)
-            {
-                group.Items.Add(new WidgetFileItemViewModel(entry, this, _shell, _icons));
-            }
-
-            Groups.Add(group);
-        }
-
-        HasItems = Groups.Count > 0;
+        HasItems = Items.Count > 0;
+        _selectionAnchor = null;
+        OnPropertyChanged(nameof(CountText));
+        NotifySelectionChanged();
     }
 
-    private void RebuildPinnedFolders()
+    private IEnumerable<FileEntry> SortEntries(IEnumerable<FileEntry> entries)
     {
-        PinnedFolders.Clear();
+        var ordered = entries.OrderByDescending(e => e.IsDirectory);
 
-        foreach (var path in _layout.PinnedFolders)
+        return _layout.SortMode switch
         {
-            if (!string.IsNullOrWhiteSpace(path))
+            GridSortMode.Modified => ordered.ThenByDescending(e => e.Modified).ThenBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase),
+            GridSortMode.Size => ordered.ThenByDescending(e => e.Size).ThenBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase),
+            _ => ordered.ThenBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase)
+        };
+    }
+
+    
+    public int SelectedCount => Items.Count(i => i.IsSelected);
+
+    public bool HasSelection => Items.Any(i => i.IsSelected);
+
+    
+    public void SelectItem(WidgetFileItemViewModel? item)
+    {
+        foreach (var existing in Items)
+        {
+            existing.IsSelected = ReferenceEquals(existing, item);
+        }
+
+        _selectionAnchor = item;
+        NotifySelectionChanged();
+    }
+
+    
+    public void HandleItemClick(WidgetFileItemViewModel item, bool ctrl, bool shift)
+    {
+        if (shift && _selectionAnchor is not null)
+        {
+            var start = Items.IndexOf(_selectionAnchor);
+            var end = Items.IndexOf(item);
+            if (start >= 0 && end >= 0)
             {
-                PinnedFolders.Add(new PinnedFolderViewModel(path, this));
+                if (start > end) (start, end) = (end, start);
+                for (var i = 0; i < Items.Count; i++)
+                {
+                    Items[i].IsSelected = i >= start && i <= end;
+                }
+
+                NotifySelectionChanged();
+                return;
             }
+        }
+
+        if (ctrl)
+        {
+            item.IsSelected = !item.IsSelected;
+            _selectionAnchor = item;
+            NotifySelectionChanged();
+            return;
+        }
+
+        SelectItem(item);
+    }
+
+    
+    public void ApplyRubberBandSelection(IEnumerable<WidgetFileItemViewModel> hits, bool additive)
+    {
+        var selected = new HashSet<WidgetFileItemViewModel>(hits);
+
+        foreach (var item in Items)
+        {
+            if (additive)
+            {
+                if (selected.Contains(item)) item.IsSelected = true;
+            }
+            else
+            {
+                item.IsSelected = selected.Contains(item);
+            }
+        }
+
+        _selectionAnchor = null;
+        NotifySelectionChanged();
+    }
+
+    public void SelectAll()
+    {
+        foreach (var item in Items)
+        {
+            item.IsSelected = true;
+        }
+
+        NotifySelectionChanged();
+    }
+
+    public void ClearSelection()
+    {
+        foreach (var item in Items)
+        {
+            item.IsSelected = false;
+        }
+
+        _selectionAnchor = null;
+        NotifySelectionChanged();
+    }
+
+    public IReadOnlyList<WidgetFileItemViewModel> GetSelectedItems() =>
+        Items.Where(i => i.IsSelected).ToList();
+
+    private void NotifySelectionChanged()
+    {
+        OnPropertyChanged(nameof(SelectedCount));
+        OnPropertyChanged(nameof(HasSelection));
+    }
+
+    
+    public void CopySelectedPaths()
+    {
+        var selected = GetSelectedItems();
+        if (selected.Count == 0) return;
+
+        _shell.CopyToClipboard(string.Join(Environment.NewLine, selected.Select(i => i.FullPath)));
+    }
+
+    
+    public void OpenSelected()
+    {
+        foreach (var item in GetSelectedItems())
+        {
+            if (item.IsDirectory) _shell.OpenFolder(item.FullPath);
+            else _shell.OpenPath(item.FullPath);
         }
     }
 
-    /// <summary>由窗口在移动/缩放后调用，更新布局并延迟落盘。</summary>
+    
+    public void HideSelected()
+    {
+        var selected = GetSelectedItems();
+        if (selected.Count == 0) return;
+
+        foreach (var item in selected)
+        {
+            if (!_layout.HiddenPaths.Contains(item.FullPath, StringComparer.OrdinalIgnoreCase))
+            {
+                _layout.HiddenPaths.Add(item.FullPath);
+            }
+        }
+
+        _store.Save();
+        LoadItems();
+    }
+
+    
+    public void DeleteSelected()
+    {
+        var selected = GetSelectedItems();
+        if (selected.Count == 0) return;
+
+        if (!_dialogs.Confirm("删除到回收站", $"确定把选中的 {selected.Count} 项删除到回收站吗？")) return;
+
+        var succeeded = 0;
+        var failed = 0;
+
+        foreach (var item in selected)
+        {
+            var ok = item.IsDirectory
+                ? _recycleBin.DeleteDirectory(item.FullPath)
+                : _recycleBin.DeleteFile(item.FullPath);
+
+            if (ok) succeeded++;
+            else failed++;
+        }
+
+        LoadItems();
+    }
+
+    
     public void UpdateLayout(double left, double top, double width, double height)
     {
         _layout.Left = left;
@@ -234,10 +366,10 @@ public sealed partial class WidgetPanelViewModel : ObservableObject, IDisposable
         ScheduleSave();
     }
 
-    /// <summary>立即保存布局。</summary>
+    
     public void PersistLayout() => _store.Save();
 
-    /// <summary>处理拖入的文件/文件夹（复制或移动，取决于设置）。</summary>
+    
     public void HandleDrop(IReadOnlyList<string> paths)
     {
         if (paths.Count == 0) return;
@@ -246,7 +378,6 @@ public sealed partial class WidgetPanelViewModel : ObservableObject, IDisposable
 
         if (!Directory.Exists(DirectoryPath))
         {
-            StatusText = "绑定目录不可用";
             return;
         }
 
@@ -263,7 +394,7 @@ public sealed partial class WidgetPanelViewModel : ObservableObject, IDisposable
                 var isDirectory = Directory.Exists(path);
                 if (!isDirectory && !File.Exists(path)) continue;
 
-                // 已在目标目录内 / 拖入的目录包含目标目录，均跳过，避免自我嵌套
+                
                 if (IsSameOrUnder(path, DirectoryPath)) continue;
                 if (isDirectory && IsSameOrUnder(DirectoryPath, path)) continue;
 
@@ -285,21 +416,16 @@ public sealed partial class WidgetPanelViewModel : ObservableObject, IDisposable
                 if (outcome.Success) succeeded++;
                 else failed++;
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                Debug.WriteLine($"[Widget] 拖入失败 {path}: {ex.Message}");
                 failed++;
             }
         }
 
-        StatusText = failed == 0
-            ? $"已放入 {succeeded} 项"
-            : $"放入 {succeeded} 项，失败 {failed} 项";
-
         LoadItems();
     }
 
-    /// <summary>从列表隐藏（仅隐藏，文件不动）。</summary>
+    
     public void HidePath(string path)
     {
         if (string.IsNullOrWhiteSpace(path)) return;
@@ -311,33 +437,6 @@ public sealed partial class WidgetPanelViewModel : ObservableObject, IDisposable
         }
 
         LoadItems();
-        StatusText = "已从列表移除（文件仍保留在磁盘）";
-    }
-
-    /// <summary>删除到回收站（绝不永久删除）。</summary>
-    public void DeleteEntry(string path, bool isDirectory)
-    {
-        var name = Path.GetFileName(path);
-        if (!_dialogs.Confirm("删除到回收站", $"确定把「{name}」删除到回收站吗？")) return;
-
-        var ok = isDirectory ? _recycleBin.DeleteDirectory(path) : _recycleBin.DeleteFile(path);
-
-        StatusText = ok ? "已删除到回收站" : "删除失败（可能被占用）";
-        LoadItems();
-    }
-
-    public void OpenPinned(string path)
-    {
-        if (Directory.Exists(path)) _shell.OpenFolder(path);
-        else _dialogs.ShowMessage("打开文件夹", $"目录不存在：\n{path}");
-    }
-
-    public void Unpin(string path)
-    {
-        _layout.PinnedFolders.RemoveAll(p =>
-            string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
-        _store.Save();
-        RebuildPinnedFolders();
     }
 
     [RelayCommand]
@@ -349,7 +448,6 @@ public sealed partial class WidgetPanelViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void Refresh()
     {
-        StatusText = string.Empty;
         LoadItems();
     }
 
@@ -357,25 +455,19 @@ public sealed partial class WidgetPanelViewModel : ObservableObject, IDisposable
     private void OpenDirectory() => _shell.OpenFolder(DirectoryPath);
 
     [RelayCommand]
-    private void AddPinnedFolder()
+    private void SortByName() => SetSortMode(GridSortMode.Name);
+
+    [RelayCommand]
+    private void SortByModified() => SetSortMode(GridSortMode.Modified);
+
+    [RelayCommand]
+    private void SortBySize() => SetSortMode(GridSortMode.Size);
+
+    private void SetSortMode(GridSortMode mode)
     {
-        var dialog = new OpenFolderDialog
-        {
-            Title = "选择要钉住的文件夹",
-            Multiselect = false
-        };
-
-        if (dialog.ShowDialog() != true) return;
-
-        var path = dialog.FolderName;
-        if (string.IsNullOrWhiteSpace(path)) return;
-
-        if (!_layout.PinnedFolders.Contains(path, StringComparer.OrdinalIgnoreCase))
-        {
-            _layout.PinnedFolders.Add(path);
-            _store.Save();
-            RebuildPinnedFolders();
-        }
+        _layout.SortMode = mode;
+        _store.Save();
+        LoadItems();
     }
 
     private void StartWatcher()
@@ -386,7 +478,7 @@ public sealed partial class WidgetPanelViewModel : ObservableObject, IDisposable
 
             _watcher = new FileSystemWatcher(DirectoryPath)
             {
-                IncludeSubdirectories = false,
+                IncludeSubdirectories = true,
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName |
                                NotifyFilters.LastWrite | NotifyFilters.Size
             };
@@ -397,9 +489,8 @@ public sealed partial class WidgetPanelViewModel : ObservableObject, IDisposable
             _watcher.Renamed += OnFileSystemChanged;
             _watcher.EnableRaisingEvents = true;
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            Debug.WriteLine($"[Widget] 监听目录失败 {DirectoryPath}: {ex.Message}");
         }
     }
 
@@ -480,9 +571,8 @@ public sealed partial class WidgetPanelViewModel : ObservableObject, IDisposable
                 _watcher.Renamed -= OnFileSystemChanged;
                 _watcher.Dispose();
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                Debug.WriteLine($"[Widget] 释放监听器失败: {ex.Message}");
             }
 
             _watcher = null;

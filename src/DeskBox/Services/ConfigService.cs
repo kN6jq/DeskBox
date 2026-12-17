@@ -1,24 +1,23 @@
-using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using DeskBox.Models;
 
 namespace DeskBox.Services;
 
-/// <summary>
-/// 配置读写服务：settings.json / widgets.json 的加载与原子保存。
-/// </summary>
+
+
+
 public interface IConfigService
 {
     AppSettings Settings { get; }
 
-    /// <summary>%APPDATA%\DeskBox</summary>
+    
     string AppDataDirectory { get; }
 
-    /// <summary>%APPDATA%\DeskBox\history</summary>
+    
     string HistoryDirectory { get; }
 
-    /// <summary>设置保存后触发（用于应用主题/透明度等）。</summary>
+    
     event EventHandler? SettingsChanged;
 
     void SaveSettings();
@@ -50,14 +49,13 @@ public sealed class ConfigService : IConfigService
             Directory.CreateDirectory(AppDataDirectory);
             Directory.CreateDirectory(HistoryDirectory);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            Debug.WriteLine($"[ConfigService] 创建配置目录失败: {ex.Message}");
         }
 
         LoadSettings();
 
-        // 首次运行落盘一份默认设置，便于用户直接查看/编辑
+        
         if (!File.Exists(SettingsPath))
         {
             WriteJson(SettingsPath, _settings);
@@ -98,7 +96,7 @@ public sealed class ConfigService : IConfigService
         var loaded = ReadJson<AppSettings>(SettingsPath);
         if (loaded is null) return;
 
-        // 兼容旧配置中缺失的集合
+        
         loaded.NeverMoveNames ??= new List<string>();
         _settings = loaded;
     }
@@ -111,9 +109,8 @@ public sealed class ConfigService : IConfigService
             var json = File.ReadAllText(path);
             return string.IsNullOrWhiteSpace(json) ? null : JsonSerializer.Deserialize<T>(json, JsonOptions);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            Debug.WriteLine($"[ConfigService] 读取 {path} 失败: {ex.Message}");
             return null;
         }
     }
@@ -125,14 +122,13 @@ public sealed class ConfigService : IConfigService
             var dir = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
-            // 原子写：先写临时文件再替换，避免写入中断造成配置损坏
+            
             var tmp = path + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(value, JsonOptions));
             File.Move(tmp, path, true);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            Debug.WriteLine($"[ConfigService] 写入 {path} 失败: {ex.Message}");
         }
     }
 }

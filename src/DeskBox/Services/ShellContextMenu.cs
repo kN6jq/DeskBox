@@ -1,15 +1,14 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace DeskBox.Services;
 
-/// <summary>
-/// 弹出资源管理器原生的文件/文件夹右键菜单（与桌面右键一致），
-/// 并可在菜单底部追加应用自己的菜单项。
-/// </summary>
+
+
+
+
 internal static class ShellContextMenu
 {
-    /// <summary>追加到原生菜单底部的自定义项。</summary>
+    
     public sealed record ExtraItem(string Text, Action Invoke);
 
     private const uint CmfNormal = 0x0000;
@@ -124,7 +123,7 @@ internal static class ShellContextMenu
     [DllImport("user32.dll")]
     private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
-    /// <summary>在鼠标位置弹出原生右键菜单并执行所选命令；失败时静默忽略。</summary>
+    
     public static void Show(IntPtr owner, string path, params ExtraItem[] extras)
     {
         var pidl = IntPtr.Zero;
@@ -146,7 +145,7 @@ internal static class ShellContextMenu
             folderObject = Marshal.GetObjectForIUnknown(folderPtr);
             var folder = (IShellFolder)folderObject;
 
-            // GetUIObjectOf 需要「PIDL 数组」，单项也要单独封送
+            
             var pidlArray = Marshal.AllocHGlobal(IntPtr.Size);
             try
             {
@@ -188,7 +187,7 @@ internal static class ShellContextMenu
             var command = TrackPopupMenuEx(menu, TpmReturnCmd | TpmRightButton,
                 cursor.X, cursor.Y, owner, IntPtr.Zero);
 
-            // 让菜单正确收起，避免焦点残留
+            
             PostMessage(owner, WmNull, IntPtr.Zero, IntPtr.Zero);
 
             if (command <= 0) return;
@@ -212,9 +211,8 @@ internal static class ShellContextMenu
 
             contextMenu.InvokeCommand(ref info);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            Debug.WriteLine($"[ShellContextMenu] 弹出右键菜单失败 {path}: {ex.Message}");
         }
         finally
         {

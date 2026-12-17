@@ -34,7 +34,7 @@
                 <RowDefinition Height="26" />
             </Grid.RowDefinitions>
 
-            <!-- 标题栏 -->
+            
             <Grid Grid.Row="0" Background="{DynamicResource AppBackgroundBrush}"
                   MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
                 <Grid.ColumnDefinitions>
@@ -57,7 +57,7 @@
                 </StackPanel>
             </Grid>
 
-            <!-- 工具栏 -->
+            
             <Border Grid.Row="1" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="0,1,0,1"
                     Background="{DynamicResource AppPanelBrush}" Padding="10,8">
                 <Grid>
@@ -78,17 +78,17 @@
                 </Grid>
             </Border>
 
-            <!-- 内容 -->
+            
             <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="10,10,10,10">
                 <StackPanel>
 
-                    <!-- 窗格 -->
+                    
                     <Border Background="{DynamicResource AppPanelBrush}"
                             BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1"
                             CornerRadius="4" Padding="12,10">
                         <StackPanel>
                             <Grid>
-                                <TextBlock Text="窗格" FontSize="12" FontWeight="SemiBold"
+                                <TextBlock Text="桌面格子" FontSize="12" FontWeight="SemiBold"
                                            VerticalAlignment="Center" />
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                     <Button Content="新建" Style="{StaticResource AppButton}"
@@ -103,7 +103,7 @@
                                 </StackPanel>
                             </Grid>
 
-                            <TextBlock Text="还没有窗格，点「新建」添加。" FontSize="11.5" Margin="0,10,0,2"
+                            <TextBlock Text="还没有格子，点「整理桌面」自动生成分类格子，或点「新建」添加自定义格子。" FontSize="11.5" Margin="0,10,0,2" TextWrapping="Wrap"
                                        Foreground="{DynamicResource AppSubtleBrush}">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
@@ -164,7 +164,7 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- 状态栏 -->
+            
             <Border Grid.Row="3" Background="{DynamicResource AppPanelBrush}"
                     BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="0,1,0,0">
                 <TextBlock Text="{Binding StatusText}" FontSize="11" Margin="12,0"

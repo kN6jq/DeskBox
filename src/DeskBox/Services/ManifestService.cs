@@ -1,17 +1,16 @@
-using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using DeskBox.Models;
 
 namespace DeskBox.Services;
 
-/// <summary>操作清单（manifest）的持久化与读取。</summary>
+
 public interface IManifestService
 {
-    /// <summary>写入 %APPDATA%\DeskBox\history\manifest-&lt;时间戳&gt;.json，返回完整路径。</summary>
+    
     string Save(ManifestRecord record);
 
-    /// <summary>按时间倒序列出历史清单。</summary>
+    
     IReadOnlyList<ManifestSummary> ListHistory();
 
     ManifestRecord? LoadLatest();
@@ -64,14 +63,12 @@ public sealed class ManifestService : IManifestService
                 result.Add(new ManifestSummary
                 {
                     FilePath = file,
-                    Timestamp = record?.Timestamp ?? File.GetLastWriteTime(file),
-                    Total = record?.Entries.Count ?? 0
+                    Timestamp = record?.Timestamp ?? File.GetLastWriteTime(file)
                 });
             }
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            Debug.WriteLine($"[Manifest] 列举历史失败: {ex.Message}");
         }
 
         return result;
@@ -90,9 +87,8 @@ public sealed class ManifestService : IManifestService
 
             return latest is null ? null : Load(latest);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            Debug.WriteLine($"[Manifest] 读取最新清单失败: {ex.Message}");
             return null;
         }
     }
@@ -105,9 +101,8 @@ public sealed class ManifestService : IManifestService
             var json = File.ReadAllText(filePath);
             return JsonSerializer.Deserialize<ManifestRecord>(json, JsonOptions);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            Debug.WriteLine($"[Manifest] 解析 {filePath} 失败: {ex.Message}");
             return null;
         }
     }

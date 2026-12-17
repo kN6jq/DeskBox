@@ -3,14 +3,13 @@ using DeskBox.Models;
 
 namespace DeskBox.ViewModels;
 
-/// <summary>Dry-Run 预览：确认前不改动任何文件。</summary>
+
 public sealed class OrganizePreviewViewModel
 {
     public OrganizePreviewViewModel(OrganizePlan plan)
     {
         Items = new ObservableCollection<OrganizeItem>(plan.Items);
-        FolderTarget = plan.Targets.FolderDirectory;
-        FileTarget = plan.Targets.FileDirectory;
+        RootDirectory = plan.Targets.RootDirectory;
         Summary = $"将移动 {Items.Count} 个项目，共 {DesktopEntry.FormatSize(plan.TotalSize)}";
         SkipSummary = BuildSkipSummary(plan.Skipped);
         HasItems = Items.Count > 0;
@@ -18,11 +17,8 @@ public sealed class OrganizePreviewViewModel
 
     public ObservableCollection<OrganizeItem> Items { get; }
 
-    /// <summary>文件夹窗格目录。</summary>
-    public string FolderTarget { get; }
-
-    /// <summary>文件窗格目录。</summary>
-    public string FileTarget { get; }
+    
+    public string RootDirectory { get; }
 
     public string Summary { get; }
 

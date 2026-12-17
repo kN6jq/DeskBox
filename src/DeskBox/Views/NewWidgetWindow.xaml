@@ -6,7 +6,7 @@
         xmlns:vm="clr-namespace:DeskBox.ViewModels"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:NewWidgetViewModel}"
-        Title="新建窗格"
+        Title="新建格子"
         Width="480" Height="250" ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource AppBackgroundBrush}"

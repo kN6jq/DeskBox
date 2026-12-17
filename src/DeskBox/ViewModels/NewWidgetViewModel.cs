@@ -4,7 +4,7 @@ using Microsoft.Win32;
 
 namespace DeskBox.ViewModels;
 
-/// <summary>新建小窗对话框 ViewModel：名称 + 绑定目录。</summary>
+
 public sealed partial class NewWidgetViewModel : ObservableObject
 {
     public NewWidgetViewModel(string suggestedTitle, string suggestedDirectory)
@@ -28,7 +28,7 @@ public sealed partial class NewWidgetViewModel : ObservableObject
     {
         var dialog = new OpenFolderDialog
         {
-            Title = "选择窗格绑定目录",
+            Title = "选择格子绑定目录",
             Multiselect = false
         };
 
@@ -43,7 +43,7 @@ public sealed partial class NewWidgetViewModel : ObservableObject
     {
         if (string.IsNullOrWhiteSpace(Title))
         {
-            Title = "窗格";
+            Title = "格子";
         }
 
         Confirmed = true;

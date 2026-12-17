@@ -8,7 +8,39 @@ using Microsoft.Win32;
 
 namespace DeskBox.Services;
 
-/// <summary>小窗展示宿主：隔离 ViewModel 与具体 WPF 窗口（便于测试）。</summary>
+
+public enum DesktopLayerTarget
+{
+    
+    DesktopBand,
+
+    
+    DesktopTopmost,
+
+    
+    Widget
+}
+
+
+public static class DesktopLayerRules
+{
+    public static DesktopLayerTarget Classify(
+        string? foregroundClassName, bool isOwnWidgetWindow, bool hasVisibleAppWindows)
+    {
+        if (isOwnWidgetWindow) return DesktopLayerTarget.Widget;
+
+        if (foregroundClassName is "WorkerW" or "Progman")
+        {
+            
+            
+            return hasVisibleAppWindows ? DesktopLayerTarget.DesktopBand : DesktopLayerTarget.DesktopTopmost;
+        }
+
+        return DesktopLayerTarget.DesktopBand;
+    }
+}
+
+
 public interface IWidgetHost
 {
     void Show(WidgetLayout layout);
@@ -22,9 +54,9 @@ public interface IWidgetHost
     void RefreshTitle(WidgetLayout layout);
 }
 
-/// <summary>
-/// 小窗窗口的生命周期管理：打开/隐藏/删除/主题刷新，保证窗口与 VM 正确释放。
-/// </summary>
+
+
+
 public sealed class WidgetWindowManager : IWidgetHost, IDisposable
 {
     private readonly Dictionary<string, WidgetPanelWindow> _windows = new(StringComparer.OrdinalIgnoreCase);
@@ -35,21 +67,56 @@ public sealed class WidgetWindowManager : IWidgetHost, IDisposable
     private readonly IShellIconService _icons;
     private readonly IFileOperationService _fileOps;
     private readonly IRecycleBinService _recycleBin;
-    private readonly IRecentFilesService _recentFiles;
     private readonly IDialogService _dialogs;
     private readonly DispatcherTimer _reclampTimer;
     private readonly DispatcherTimer _desktopLayerTimer;
 
     private bool _disposed;
 
-    /// <summary>当前前台是否为桌面（点任务栏「显示桌面」后为真）。</summary>
-    private bool _desktopActive;
+    
+    private DesktopLayerTarget? _lastLayer;
+
+    
+    private IntPtr _lastForeground;
+
+    private const int GwlExStyle = -20;
+    private const int WsExToolWindow = 0x00000080;
+    private const int DwmwaCloaked = 14;
+
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+    
+    private static readonly HashSet<string> ShellWindowClasses = new(StringComparer.Ordinal)
+    {
+        "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd",
+        "Windows.UI.Core.CoreWindow", "ApplicationManager_DesktopShellWindow",
+        "ForegroundStaging", "MultitaskingViewFrame", "TaskListThumbnailWnd",
+        "tooltips_class32", "#32768", "DV2ControlHost", "SysShadow"
+    };
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowTextLength(IntPtr hWnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
 
     public WidgetWindowManager(
         IConfigService config,
@@ -58,7 +125,6 @@ public sealed class WidgetWindowManager : IWidgetHost, IDisposable
         IShellIconService icons,
         IFileOperationService fileOps,
         IRecycleBinService recycleBin,
-        IRecentFilesService recentFiles,
         IDialogService dialogs)
     {
         _config = config;
@@ -67,10 +133,9 @@ public sealed class WidgetWindowManager : IWidgetHost, IDisposable
         _icons = icons;
         _fileOps = fileOps;
         _recycleBin = recycleBin;
-        _recentFiles = recentFiles;
         _dialogs = dialogs;
 
-        // 显示设置变化会连续触发多次，延迟合并成一次重新适配
+        
         _reclampTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
             Interval = TimeSpan.FromMilliseconds(600)
@@ -84,34 +149,62 @@ public sealed class WidgetWindowManager : IWidgetHost, IDisposable
 
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
 
-        // 点任务栏「显示桌面」后系统会隐藏普通窗口，窗格需要跟着桌面保持可见
+        
+        
         _desktopLayerTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
-            Interval = TimeSpan.FromMilliseconds(200)
+            Interval = TimeSpan.FromMilliseconds(150)
         };
 
         _desktopLayerTimer.Tick += (_, _) => SyncDesktopLayer();
         _desktopLayerTimer.Start();
     }
 
-    /// <summary>
-    /// 前台是桌面（WorkerW/Progman）时把窗格临时置顶：系统「显示桌面」只会保留置顶窗口；
-    /// 切回普通程序后取消置顶，保持平时不压住其它窗口的行为。
-    /// </summary>
+    
+    
+    
+    
+    
+    
+    
     private void SyncDesktopLayer()
     {
         if (_disposed || _windows.Count == 0) return;
 
-        var active = IsDesktopForeground();
-        if (active == _desktopActive) return;
+        var foreground = GetForegroundWindow();
+        if (foreground == _lastForeground) return;
+        _lastForeground = foreground;
 
-        _desktopActive = active;
+        var layer = ClassifyForeground(foreground);
+        _lastLayer = layer;
+
+        if (layer == DesktopLayerTarget.Widget) return;
+
+        if (layer == DesktopLayerTarget.DesktopTopmost)
+        {
+            foreach (var window in _windows.Values.ToList())
+            {
+                try
+                {
+                    window.PlaceOnDesktopTop();
+                }
+                catch (Exception ex)
+                {
+                    Logger.Error("Widget", ex);
+                }
+            }
+
+            return;
+        }
+
+        
+        var anchor = FindLowestApplicationWindow();
 
         foreach (var window in _windows.Values.ToList())
         {
             try
             {
-                window.SetDesktopTopmost(active);
+                window.PlaceBehindWindow(anchor);
             }
             catch (Exception ex)
             {
@@ -120,19 +213,85 @@ public sealed class WidgetWindowManager : IWidgetHost, IDisposable
         }
     }
 
-    private static bool IsDesktopForeground()
+    private DesktopLayerTarget ClassifyForeground(IntPtr handle)
     {
-        var handle = GetForegroundWindow();
-        if (handle == IntPtr.Zero) return false;
+        if (handle == IntPtr.Zero) return DesktopLayerTarget.DesktopBand;
 
-        var buffer = new StringBuilder(64);
-        if (GetClassName(handle, buffer, buffer.Capacity) == 0) return false;
+        foreach (var window in _windows.Values)
+        {
+            if (window.Handle == handle) return DesktopLayerTarget.Widget;
+        }
 
-        var className = buffer.ToString();
-        return className is "WorkerW" or "Progman";
+        var className = GetWindowClassName(handle);
+        var isDesktop = className is "WorkerW" or "Progman";
+        var hasVisibleApps = isDesktop && FindLowestApplicationWindow() != IntPtr.Zero;
+
+        return DesktopLayerRules.Classify(className, isOwnWidgetWindow: false, hasVisibleApps);
     }
 
-    /// <summary>分辨率/缩放/显示器拔插后，把所有窗格收回当前可见区域。</summary>
+    
+    
+    
+    
+    private IntPtr FindLowestApplicationWindow()
+    {
+        var lowest = IntPtr.Zero;
+
+        
+        EnumWindows((hwnd, _) =>
+        {
+            if (IsApplicationWindow(hwnd)) lowest = hwnd;
+            return true;
+        }, IntPtr.Zero);
+
+        return lowest;
+    }
+
+    private bool IsApplicationWindow(IntPtr hwnd)
+    {
+        if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) return false;
+        if (IsCloaked(hwnd)) return false;
+        if (IsOwnWindow(hwnd)) return false;
+        if (GetWindowTextLength(hwnd) == 0) return false;
+
+        var exStyle = GetWindowLong(hwnd, GwlExStyle);
+        if ((exStyle & WsExToolWindow) != 0) return false;
+
+        var className = GetWindowClassName(hwnd);
+        return className is not null && !ShellWindowClasses.Contains(className);
+    }
+
+    private bool IsOwnWindow(IntPtr hwnd)
+    {
+        foreach (var window in _windows.Values)
+        {
+            if (window.Handle == hwnd) return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsCloaked(IntPtr hwnd)
+    {
+        try
+        {
+            return DwmGetWindowAttribute(hwnd, DwmwaCloaked, out var cloaked, sizeof(int)) == 0 && cloaked != 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string? GetWindowClassName(IntPtr handle)
+    {
+        if (handle == IntPtr.Zero) return null;
+
+        var buffer = new StringBuilder(64);
+        return GetClassName(handle, buffer, buffer.Capacity) == 0 ? null : buffer.ToString();
+    }
+
+    
     public void ReclampAll()
     {
         foreach (var window in _windows.Values.ToList())
@@ -156,13 +315,29 @@ public sealed class WidgetWindowManager : IWidgetHost, IDisposable
 
     public void OpenSavedWidgets()
     {
-        foreach (var layout in _store.Widgets.ToList())
+        var layouts = _store.Widgets.ToList();
+        foreach (var layout in layouts)
         {
-            Show(layout);
+            
+            ShowCore(layout, activate: false);
+        }
+
+        if (layouts.Count == 0) return;
+
+        
+        var anchor = FindLowestApplicationWindow();
+        foreach (var layout in layouts)
+        {
+            if (_windows.TryGetValue(layout.Id, out var window))
+            {
+                window.PlaceBehindWindow(anchor);
+            }
         }
     }
 
-    public void Show(WidgetLayout layout)
+    public void Show(WidgetLayout layout) => ShowCore(layout, activate: true);
+
+    private void ShowCore(WidgetLayout layout, bool activate)
     {
         if (_disposed) return;
 
@@ -174,28 +349,24 @@ public sealed class WidgetWindowManager : IWidgetHost, IDisposable
             }
 
             existing.Show();
-            existing.Activate();
+            if (activate) existing.Activate();
             return;
         }
 
         var viewModel = new WidgetPanelViewModel(
-            layout, _config, _store, _shell, _icons, _fileOps, _recycleBin, _recentFiles, _dialogs);
+            layout, _config, _store, _shell, _icons, _fileOps, _recycleBin, _dialogs);
 
-        var window = new WidgetPanelWindow(viewModel);
+        var window = new WidgetPanelWindow(viewModel) { ShowActivated = activate };
         window.Closed += (_, _) => _windows.Remove(layout.Id);
 
         _windows[layout.Id] = window;
         window.Show();
 
-        // 当前正停留在桌面视图时，新开的窗格也要保持可见
-        if (_desktopActive) window.SetDesktopTopmost(true);
-    }
-
-    public void Hide(WidgetLayout layout)
-    {
-        if (_windows.TryGetValue(layout.Id, out var window))
+        
+        
+        if (_lastLayer == DesktopLayerTarget.DesktopTopmost)
         {
-            window.Hide();
+            window.PlaceOnDesktopTop();
         }
     }
 
@@ -228,7 +399,7 @@ public sealed class WidgetWindowManager : IWidgetHost, IDisposable
         if (deleteDirectory) DeleteDirectory(layout);
     }
 
-    /// <summary>删除窗格时按用户选择把绑定目录移入回收站（不永久删除）。</summary>
+    
     private void DeleteDirectory(WidgetLayout layout)
     {
         var directory = layout.Directory;
@@ -254,7 +425,7 @@ public sealed class WidgetWindowManager : IWidgetHost, IDisposable
         }
     }
 
-    /// <summary>设置变更后刷新所有已打开小窗的透明度等外观。</summary>
+    
     public void ApplyAppearance()
     {
         foreach (var window in _windows.Values)

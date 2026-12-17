@@ -1,28 +1,30 @@
-using System.Diagnostics;
 using System.IO;
 using DeskBox.Models;
 
 namespace DeskBox.Services;
 
-/// <summary>
-/// 一键整理桌面：扫描 → Dry-Run 计划 → 执行（只移动不删除） → manifest；以及按 manifest 还原。
-/// 整理目标是用户指定的两个窗格目录：文件夹窗格、文件窗格。
-/// </summary>
+
+
+
+
 public interface IDesktopOrganizerService
 {
-    /// <summary>扫描当前用户桌面与公共桌面，附带跳过原因（会跳过目标窗格目录本身）。</summary>
+    
     IReadOnlyList<DesktopEntry> Scan(OrganizeTargets? targets = null);
 
-    /// <summary>生成 Dry-Run 预览计划（不触碰磁盘）。</summary>
+    
     OrganizePlan BuildPlan(IReadOnlyList<DesktopEntry> entries, OrganizeTargets targets);
 
-    /// <summary>执行移动并写入 manifest。</summary>
+    
     OrganizeResult Execute(OrganizePlan plan);
 
-    /// <summary>按 manifest 逆向还原；目标缺失或冲突时跳过/改名，绝不覆盖。</summary>
+    
+    OrganizeResult RetryFailed(ManifestRecord manifest);
+
+    
     RestoreResult Restore(ManifestRecord manifest);
 
-    /// <summary>把窗格目录中残留的项目（无清单记录）移回用户桌面。</summary>
+    
     RestoreResult RestoreLeftovers(string paneDirectory);
 }
 
@@ -64,9 +66,8 @@ public sealed class DesktopOrganizerService : IDesktopOrganizerService
             {
                 infos = new DirectoryInfo(location.Path).EnumerateFileSystemInfos();
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                Debug.WriteLine($"[Organizer] 扫描 {location.Path} 失败: {ex.Message}");
                 continue;
             }
 
@@ -76,10 +77,9 @@ public sealed class DesktopOrganizerService : IDesktopOrganizerService
                 {
                     result.Add(CreateEntry(info, location, targetDirectories));
                 }
-                catch (Exception ex)
+                catch (Exception)
                 {
-                    // 单个条目读取失败（权限/被占用）不影响整体扫描
-                    Debug.WriteLine($"[Organizer] 读取 {info.FullName} 失败: {ex.Message}");
+                    
                 }
             }
         }
@@ -104,7 +104,7 @@ public sealed class DesktopOrganizerService : IDesktopOrganizerService
         else if (info.Name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase))
             skipReason = "系统配置文件";
         else if (targetDirectories.Any(d => IsSameOrUnder(info.FullName, d)))
-            skipReason = "目标窗格目录";
+            skipReason = "整理收纳目录";
         else if (attributes.HasFlag(FileAttributes.ReparsePoint))
             skipReason = "链接/重解析点";
         else if (_config.Settings.SkipHiddenAndSystem &&
@@ -134,8 +134,6 @@ public sealed class DesktopOrganizerService : IDesktopOrganizerService
             Category = isDirectory ? FileCategory.Other : DesktopClassifier.CategoryOf(info.Name),
             Size = size,
             Modified = info.LastWriteTime,
-            FromCommonDesktop = location.IsCommon,
-            IsShortcut = isShortcut,
             SkipReason = skipReason
         };
     }
@@ -154,27 +152,15 @@ public sealed class DesktopOrganizerService : IDesktopOrganizerService
                 continue;
             }
 
-            // 文件夹 → 文件夹窗格；文件 → 文件窗格（可选按类型再建子文件夹）
-            string targetDirectory;
-            if (entry.Kind == OrganizeKind.Folder)
-            {
-                targetDirectory = targets.FolderDirectory;
-            }
-            else if (targets.GroupFilesByType)
-            {
-                targetDirectory = Path.Combine(
-                    targets.FileDirectory, DesktopClassifier.CategoryFolderName(entry.Category));
-            }
-            else
-            {
-                targetDirectory = targets.FileDirectory;
-            }
+            
+            var categoryName = DesktopGridLayout.CategoryNameOf(entry);
+            var targetDirectory = DesktopGridLayout.GetCategoryDirectory(targets.RootDirectory, categoryName);
 
             if (string.IsNullOrWhiteSpace(targetDirectory)) continue;
 
             var desired = Path.Combine(targetDirectory, entry.Name);
 
-            // 路径穿越防护：目标必须落在对应窗格目录之下
+            
             if (!IsSameOrUnder(desired, targetDirectory)) continue;
 
             var target = AllocateUnique(desired, entry.Kind == OrganizeKind.Folder, allocated);
@@ -220,78 +206,104 @@ public sealed class DesktopOrganizerService : IDesktopOrganizerService
         var record = new ManifestRecord
         {
             Timestamp = DateTime.Now,
-            FolderTarget = plan.Targets.FolderDirectory,
-            FileTarget = plan.Targets.FileDirectory
+            RootDirectory = plan.Targets.RootDirectory
         };
 
         foreach (var item in plan.Items)
         {
-            var isDirectory = item.Kind == OrganizeKind.Folder;
-
-            if (!_fileOps.Exists(item.Source))
-            {
-                record.Skipped++;
-                record.Entries.Add(new ManifestEntry
-                {
-                    Source = item.Source,
-                    Target = item.Target,
-                    Kind = item.Kind,
-                    Status = StatusSkipped,
-                    Note = "源不存在（可能已被移动）"
-                });
-                continue;
-            }
-
-            var outcome = _fileOps.Move(item.Source, item.Target, isDirectory);
-
-            if (outcome.Success)
-            {
-                record.Succeeded++;
-                record.Entries.Add(new ManifestEntry
-                {
-                    Source = item.Source,
-                    Target = outcome.FinalTarget,
-                    Kind = item.Kind,
-                    Status = StatusMoved,
-                    UsedCopyFallback = outcome.UsedCopyFallback,
-                    Note = outcome.Error
-                });
-            }
-            else if (outcome.IsRecoverable)
-            {
-                // 被占用/权限不足：跳过并记录原因，下次整理可重试
-                record.Skipped++;
-                record.Entries.Add(new ManifestEntry
-                {
-                    Source = item.Source,
-                    Target = item.Target,
-                    Kind = item.Kind,
-                    Status = StatusSkipped,
-                    Note = $"被占用或权限不足，已跳过：{outcome.Error}"
-                });
-            }
-            else
-            {
-                record.Failed++;
-                record.Entries.Add(new ManifestEntry
-                {
-                    Source = item.Source,
-                    Target = item.Target,
-                    Kind = item.Kind,
-                    Status = StatusFailed,
-                    Note = outcome.Error
-                });
-            }
+            MoveAndRecord(record, item.Source, item.Target, item.Kind);
         }
 
+        return SaveResult(record);
+    }
+
+    public OrganizeResult RetryFailed(ManifestRecord manifest)
+    {
+        var record = new ManifestRecord
+        {
+            Timestamp = DateTime.Now,
+            RootDirectory = manifest.RootDirectory,
+            FolderTarget = manifest.FolderTarget,
+            FileTarget = manifest.FileTarget
+        };
+
+        foreach (var entry in manifest.Entries.Where(e => e.Status is StatusSkipped or StatusFailed))
+        {
+            MoveAndRecord(record, entry.Source, entry.Target, entry.Kind);
+        }
+
+        return SaveResult(record);
+    }
+
+    private void MoveAndRecord(ManifestRecord record, string source, string target, OrganizeKind kind)
+    {
+        var isDirectory = kind == OrganizeKind.Folder;
+
+        if (!_fileOps.Exists(source))
+        {
+            record.Skipped++;
+            record.Entries.Add(new ManifestEntry
+            {
+                Source = source,
+                Target = target,
+                Kind = kind,
+                Status = StatusSkipped,
+                Note = "源不存在（可能已被移动）"
+            });
+            return;
+        }
+
+        var outcome = _fileOps.Move(source, target, isDirectory);
+
+        if (outcome.Success)
+        {
+            record.Succeeded++;
+            record.Entries.Add(new ManifestEntry
+            {
+                Source = source,
+                Target = outcome.FinalTarget,
+                Kind = kind,
+                Status = StatusMoved,
+                UsedCopyFallback = outcome.UsedCopyFallback,
+                Note = outcome.Error
+            });
+        }
+        else if (outcome.IsRecoverable)
+        {
+            
+            record.Skipped++;
+            record.Entries.Add(new ManifestEntry
+            {
+                Source = source,
+                Target = target,
+                Kind = kind,
+                Status = StatusSkipped,
+                Note = $"被占用或权限不足，已跳过：{outcome.Error}"
+            });
+        }
+        else
+        {
+            record.Failed++;
+            record.Entries.Add(new ManifestEntry
+            {
+                Source = source,
+                Target = target,
+                Kind = kind,
+                Status = StatusFailed,
+                Note = outcome.Error
+            });
+        }
+    }
+
+    private OrganizeResult SaveResult(ManifestRecord record)
+    {
         var manifestPath = string.Empty;
         try
         {
             manifestPath = _manifests.Save(record);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            Debug.WriteLine($"[Organizer] 保存 manifest 失败: {ex.Message}");
         }
 
         return new OrganizeResult { Manifest = record, ManifestPath = manifestPath };
@@ -375,9 +387,8 @@ public sealed class DesktopOrganizerService : IDesktopOrganizerService
         {
             infos = new DirectoryInfo(paneDirectory).EnumerateFileSystemInfos().ToList();
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            Debug.WriteLine($"[Organizer] 读取窗格 {paneDirectory} 失败: {ex.Message}");
             return result;
         }
 
@@ -428,15 +439,11 @@ public sealed class DesktopOrganizerService : IDesktopOrganizerService
 
     private static IReadOnlyList<string> GetTargetDirectories(OrganizeTargets? targets)
     {
-        if (targets is null) return Array.Empty<string>();
-
-        var list = new List<string>();
-        if (!string.IsNullOrWhiteSpace(targets.FolderDirectory)) list.Add(targets.FolderDirectory);
-        if (!string.IsNullOrWhiteSpace(targets.FileDirectory)) list.Add(targets.FileDirectory);
-        return list;
+        if (targets is null || string.IsNullOrWhiteSpace(targets.RootDirectory)) return Array.Empty<string>();
+        return new[] { targets.RootDirectory };
     }
 
-    /// <summary>判断 path 是否等于 root 或位于 root 之下（大小写不敏感）。</summary>
+    
     private static bool IsSameOrUnder(string path, string root)
     {
         try

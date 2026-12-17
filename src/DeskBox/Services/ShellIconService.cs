@@ -6,16 +6,16 @@ using System.Windows.Media.Imaging;
 
 namespace DeskBox.Services;
 
-/// <summary>通过系统 Shell 获取文件/文件夹小图标。</summary>
+
 public interface IShellIconService
 {
-    ImageSource? GetSmallIcon(string path, bool isDirectory);
+    ImageSource? GetIcon(string path, bool isDirectory);
 }
 
 public sealed class ShellIconService : IShellIconService
 {
     private const uint ShgfiIcon = 0x00000100;
-    private const uint ShgfiSmallIcon = 0x00000001;
+    private const uint ShgfiLargeIcon = 0x00000000;
     private const uint ShgfiUseFileAttributes = 0x00000010;
     private const uint FileAttributeDirectory = 0x00000010;
     private const uint FileAttributeNormal = 0x00000080;
@@ -43,7 +43,7 @@ public sealed class ShellIconService : IShellIconService
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool DestroyIcon(IntPtr hIcon);
 
-    public ImageSource? GetSmallIcon(string path, bool isDirectory)
+    public ImageSource? GetIcon(string path, bool isDirectory)
     {
         var exists = isDirectory ? Directory.Exists(path) : File.Exists(path);
         var key = isDirectory ? "<dir>" : GetCacheKey(path, exists);
@@ -53,12 +53,12 @@ public sealed class ShellIconService : IShellIconService
         ImageSource? image = null;
         var info = new ShFileInfo();
 
-        // 不存在时用扩展名 + USEFILEATTRIBUTES 取通用图标，避免一次 I/O
+        
         var name = exists
             ? path
             : isDirectory ? "folder" : "file" + Path.GetExtension(path);
 
-        var flags = ShgfiIcon | ShgfiSmallIcon | (exists ? 0u : ShgfiUseFileAttributes);
+        var flags = ShgfiIcon | ShgfiLargeIcon | (exists ? 0u : ShgfiUseFileAttributes);
         var attributes = isDirectory ? FileAttributeDirectory : FileAttributeNormal;
 
         try
@@ -71,9 +71,8 @@ public sealed class ShellIconService : IShellIconService
                 image.Freeze();
             }
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            System.Diagnostics.Debug.WriteLine($"[ShellIcon] 获取图标失败 {path}: {ex.Message}");
         }
         finally
         {
@@ -84,10 +83,10 @@ public sealed class ShellIconService : IShellIconService
         return image;
     }
 
-    /// <summary>
-    /// 已存在的文件按完整路径缓存：快捷方式（.lnk）、可执行文件等的图标随具体文件变化，
-    /// 只按扩展名缓存会让图标张冠李戴。文件不存在时退回扩展名通用图标。
-    /// </summary>
+    
+    
+    
+    
     private static string GetCacheKey(string path, bool exists)
     {
         if (exists) return path.ToLowerInvariant();

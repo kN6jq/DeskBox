@@ -5,19 +5,16 @@ using System.Windows;
 
 namespace DeskBox.Services;
 
-/// <summary>与系统 Shell 交互：打开文件、定位、复制路径。</summary>
+
 public interface IShellService
 {
     void OpenPath(string path);
 
     void OpenFolder(string directory);
 
-    /// <summary>在资源管理器中选中该文件/文件夹。</summary>
-    void RevealInExplorer(string path);
-
     void CopyToClipboard(string text);
 
-    /// <summary>重排桌面图标，填补被移走条目留下的空位（整理/还原后调用）。</summary>
+    
     void ArrangeDesktopIcons();
 }
 
@@ -118,9 +115,8 @@ public sealed class ShellService : IShellService
         {
             Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            Debug.WriteLine($"[Shell] 打开失败 {path}: {ex.Message}");
         }
     }
 
@@ -135,27 +131,8 @@ public sealed class ShellService : IShellService
 
             Process.Start(new ProcessStartInfo(directory) { UseShellExecute = true });
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            Debug.WriteLine($"[Shell] 打开目录失败 {directory}: {ex.Message}");
-        }
-    }
-
-    public void RevealInExplorer(string path)
-    {
-        try
-        {
-            if (Directory.Exists(path))
-            {
-                Process.Start("explorer.exe", $"\"{path}\"");
-                return;
-            }
-
-            Process.Start("explorer.exe", $"/select,\"{path}\"");
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"[Shell] 定位失败 {path}: {ex.Message}");
         }
     }
 
@@ -165,16 +142,15 @@ public sealed class ShellService : IShellService
         {
             Clipboard.SetText(text);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            Debug.WriteLine($"[Shell] 复制到剪贴板失败: {ex.Message}");
         }
     }
 
-    /// <summary>
-    /// 按当前图标顺序（用户选择的排序方式）重新贴到网格，逐列向下填充。
-    /// 桌面「自动排列图标」关闭时 LVM_ARRANGE 无效，所以直接计算并写入位置。
-    /// </summary>
+    
+    
+    
+    
     public void ArrangeDesktopIcons()
     {
         try
@@ -186,7 +162,7 @@ public sealed class ShellService : IShellService
                 return;
             }
 
-            // 系统「自动排列图标」开启时由资源管理器自己收拢，强行写坐标会被忽略
+            
             if ((GetWindowStyle(listView) & LvsAutoArrange) != 0)
             {
                 Logger.Info("Shell", "桌面已开启自动排列图标，跳过重排");
@@ -201,7 +177,7 @@ public sealed class ShellService : IShellService
             var spacingY = (int)((spacing >> 16) & 0xFFFF);
             if (spacingX <= 0 || spacingY <= 0) return;
 
-            // 以第一个图标的坐标推算网格原点，保持用户当前的排序顺序
+            
             var originX = spacingX;
             var originY = spacingY;
             if (TryGetItemPosition(listView, 0, out var first))
@@ -228,7 +204,7 @@ public sealed class ShellService : IShellService
         }
     }
 
-    /// <summary>抽查第二个图标是否落回网格：部分桌面环境会忽略 SETITEMPOSITION。</summary>
+    
     private static void VerifyArrangement(IntPtr listView, int count, int rows,
         int spacingX, int spacingY, int originY)
     {
@@ -264,7 +240,7 @@ public sealed class ShellService : IShellService
 
         try
         {
-            // LVM_GETITEMPOSITION 需要把 POINT 写进目标进程内存
+            
             SendMessage(listView, LvmGetItemPosition, (IntPtr)index, remote);
 
             var buffer = new byte[8];
@@ -287,7 +263,7 @@ public sealed class ShellService : IShellService
 
     private static int PackPosition(int x, int y) => ((y & 0xFFFF) << 16) | (x & 0xFFFF);
 
-    /// <summary>桌面图标列表可能不是 DefView 的直接子窗口，需要递归查找。</summary>
+    
     private static IntPtr FindDesktopListView()
     {
         var defView = FindDesktopDefView();
@@ -312,7 +288,7 @@ public sealed class ShellService : IShellService
         return result;
     }
 
-    /// <summary>定位桌面图标视图（Win10 在 Progman 下，部分布局在 WorkerW 下）。</summary>
+    
     private static IntPtr FindDesktopDefView()
     {
         var progman = FindWindow("Progman", null);

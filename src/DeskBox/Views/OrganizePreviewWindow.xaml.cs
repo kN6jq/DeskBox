@@ -2,7 +2,7 @@ using System.Windows;
 
 namespace DeskBox.Views;
 
-/// <summary>Dry-Run 预览窗口：确认后 DialogResult = true。</summary>
+
 public partial class OrganizePreviewWindow : Window
 {
     public OrganizePreviewWindow() => InitializeComponent();

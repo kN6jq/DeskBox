@@ -1,9 +1,8 @@
-using System.Diagnostics;
 using Microsoft.VisualBasic.FileIO;
 
 namespace DeskBox.Services;
 
-/// <summary>删除服务：所有删除一律进回收站，绝不永久删除。</summary>
+
 public interface IRecycleBinService
 {
     bool DeleteFile(string path);
@@ -25,9 +24,8 @@ public sealed class RecycleBinService : IRecycleBinService
                 UICancelOption.DoNothing);
             return true;
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            Debug.WriteLine($"[RecycleBin] 删除文件失败 {path}: {ex.Message}");
             return false;
         }
     }
@@ -44,9 +42,8 @@ public sealed class RecycleBinService : IRecycleBinService
                 UICancelOption.DoNothing);
             return true;
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            Debug.WriteLine($"[RecycleBin] 删除目录失败 {path}: {ex.Message}");
             return false;
         }
     }

@@ -1,11 +1,10 @@
-using System.Diagnostics;
 using System.Windows;
 using Microsoft.Win32;
 using ThemeMode = DeskBox.Models.ThemeMode;
 
 namespace DeskBox.Services;
 
-/// <summary>浅色/深色/跟随系统主题切换。</summary>
+
 public interface IThemeService
 {
     ThemeMode Current { get; }
@@ -40,9 +39,8 @@ public sealed class ThemeService : IThemeService
             if (merged.Count > 0) merged[0] = dictionary;
             else merged.Add(dictionary);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            Debug.WriteLine($"[Theme] 应用主题失败: {ex.Message}");
         }
     }
 
@@ -51,7 +49,7 @@ public sealed class ThemeService : IThemeService
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(PersonalizeKey, false);
-            // 0 = 深色，1 = 浅色；缺省按浅色处理
+            
             return key?.GetValue("AppsUseLightTheme") is not int value || value != 0;
         }
         catch

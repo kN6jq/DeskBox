@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Diagnostics;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DeskBox.Models;
@@ -7,9 +6,9 @@ using DeskBox.Services;
 
 namespace DeskBox.ViewModels;
 
-/// <summary>
-/// 管理主窗 ViewModel：整理桌面、还原、历史、小窗管理与设置入口。
-/// </summary>
+
+
+
 public sealed partial class MainViewModel : ObservableObject
 {
     private readonly IDesktopOrganizerService _organizer;
@@ -43,9 +42,6 @@ public sealed partial class MainViewModel : ObservableObject
         _autostart = autostart;
         _exitApplication = exitApplication;
 
-        _selectedFolderPane = FindPane(config.Settings.FolderPaneId);
-        _selectedFilePane = FindPane(config.Settings.FilePaneId);
-
         _store.Widgets.CollectionChanged += OnWidgetsChanged;
     }
 
@@ -59,86 +55,7 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     private bool _isBusy;
 
-    /// <summary>桌面文件夹移入的目标窗格（内部状态，不提供界面选择）。</summary>
-    [ObservableProperty]
-    private WidgetLayout? _selectedFolderPane;
-
-    /// <summary>桌面文件移入的目标窗格（内部状态，不提供界面选择）。</summary>
-    [ObservableProperty]
-    private WidgetLayout? _selectedFilePane;
-
-    partial void OnSelectedFolderPaneChanged(WidgetLayout? value)
-    {
-        _config.Settings.FolderPaneId = value?.Id ?? string.Empty;
-        _config.SaveSettings();
-    }
-
-    partial void OnSelectedFilePaneChanged(WidgetLayout? value)
-    {
-        _config.Settings.FilePaneId = value?.Id ?? string.Empty;
-        _config.SaveSettings();
-    }
-
-    private WidgetLayout? FindPane(string? id)
-    {
-        if (string.IsNullOrWhiteSpace(id)) return null;
-        return Widgets.FirstOrDefault(w =>
-            string.Equals(w.Id, id, StringComparison.OrdinalIgnoreCase));
-    }
-
-    private void OnWidgetsChanged(object? sender, EventArgs e)
-    {
-        OnPropertyChanged(nameof(HasWidgets));
-
-        // 窗格被删除后清空选择（会同步清掉持久化的 Id）
-        if (SelectedFolderPane is not null && !Widgets.Contains(SelectedFolderPane))
-        {
-            SelectedFolderPane = null;
-        }
-
-        if (SelectedFilePane is not null && !Widgets.Contains(SelectedFilePane))
-        {
-            SelectedFilePane = null;
-        }
-    }
-
-    /// <summary>确保两个目标窗格存在；缺失时自动创建（已存在同名窗格则直接选用）。</summary>
-    private bool EnsureTargetPanes()
-    {
-        if (SelectedFolderPane is not null && SelectedFilePane is not null) return true;
-
-        var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        var created = new List<string>();
-
-        if (SelectedFolderPane is null)
-        {
-            var existing = Widgets.FirstOrDefault(w =>
-                string.Equals(w.Title, "桌面文件夹", StringComparison.OrdinalIgnoreCase));
-
-            SelectedFolderPane = existing ?? _store.Create("桌面文件夹", Path.Combine(documents, "DeskBox", "桌面文件夹"));
-            if (existing is null) created.Add("桌面文件夹");
-            _widgetManager.Show(SelectedFolderPane);
-        }
-
-        if (SelectedFilePane is null)
-        {
-            var existing = Widgets.FirstOrDefault(w =>
-                string.Equals(w.Title, "桌面文件", StringComparison.OrdinalIgnoreCase));
-
-            SelectedFilePane = existing ?? _store.Create("桌面文件", Path.Combine(documents, "DeskBox", "桌面文件"));
-            if (existing is null) created.Add("桌面文件");
-            _widgetManager.Show(SelectedFilePane);
-        }
-
-        OnPropertyChanged(nameof(Widgets));
-
-        if (created.Count > 0)
-        {
-            StatusText = $"已自动创建窗格：{string.Join("、", created)}";
-        }
-
-        return true;
-    }
+    private void OnWidgetsChanged(object? sender, EventArgs e) => OnPropertyChanged(nameof(HasWidgets));
 
     [RelayCommand(AllowConcurrentExecutions = false)]
     private async Task OrganizeAsync()
@@ -150,24 +67,10 @@ public sealed partial class MainViewModel : ObservableObject
 
         try
         {
-            if (!EnsureTargetPanes())
-            {
-                IsBusy = false;
-                return;
-            }
+            var root = DesktopGridLayout.GetRoot(_config.Settings);
+            DesktopGridLayout.EnsureRoot(root);
 
-            var folderPane = SelectedFolderPane!;
-            var filePane = SelectedFilePane!;
-
-            _store.EnsureDirectory(folderPane);
-            _store.EnsureDirectory(filePane);
-
-            var targets = new OrganizeTargets
-            {
-                FolderDirectory = folderPane.Directory,
-                FileDirectory = filePane.Directory,
-                GroupFilesByType = _config.Settings.GroupFilesByType
-            };
+            var targets = new OrganizeTargets { RootDirectory = root };
 
             var entries = await Task.Run(() => _organizer.Scan(targets));
             var plan = await Task.Run(() => _organizer.BuildPlan(entries, targets));
@@ -191,19 +94,172 @@ public sealed partial class MainViewModel : ObservableObject
             StatusText = "正在移动文件…";
             var result = await Task.Run(() => _organizer.Execute(plan));
 
+            
+            var grids = EnsureCategoryGrids(root, result);
+            _store.Save();
+            foreach (var grid in grids)
+            {
+                _widgetManager.Show(grid);
+            }
+
+            OnPropertyChanged(nameof(Widgets));
             StatusText = $"整理完成：成功 {result.Succeeded}，跳过 {result.Skipped}，失败 {result.Failed}";
             ArrangeDesktopIcons();
-            _dialogs.ShowResult(ResultViewModel.FromOrganize(result));
+            await ShowOrganizeResultWithRetryAsync(root, result);
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[Main] 整理失败: {ex}");
             StatusText = "整理失败";
             _dialogs.ShowMessage("整理失败", ex.Message);
         }
         finally
         {
             IsBusy = false;
+        }
+    }
+
+    
+    private async Task ShowOrganizeResultWithRetryAsync(string root, OrganizeResult result)
+    {
+        var viewModel = ResultViewModel.FromOrganize(result);
+        _dialogs.ShowResult(viewModel);
+
+        while (viewModel.RetryRequested && viewModel.RetryableCount > 0)
+        {
+            StatusText = "正在重试失败项…";
+            var retryResult = await Task.Run(() => _organizer.RetryFailed(result.Manifest));
+
+            var grids = EnsureCategoryGrids(root, retryResult);
+            _store.Save();
+            foreach (var grid in grids)
+            {
+                _widgetManager.Show(grid);
+            }
+
+            OnPropertyChanged(nameof(Widgets));
+            StatusText = $"重试完成：成功 {retryResult.Succeeded}，跳过 {retryResult.Skipped}，失败 {retryResult.Failed}";
+            ArrangeDesktopIcons();
+
+            result = retryResult;
+            viewModel = ResultViewModel.FromOrganize(result);
+            _dialogs.ShowResult(viewModel);
+        }
+    }
+
+    
+    private List<WidgetLayout> EnsureCategoryGrids(string root, OrganizeResult result)
+    {
+        var grids = new List<WidgetLayout>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        var categories = result.Manifest.Entries
+            .Where(e => e.Status == "已移动" && !string.IsNullOrWhiteSpace(e.Target))
+            .Select(e => Path.GetDirectoryName(e.Target) ?? string.Empty)
+            .Where(d => !string.IsNullOrWhiteSpace(d) && IsUnder(d, root))
+            .Select(d => Path.GetFileName(d.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)))
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(CategoryOrderIndex)
+            .ToList();
+
+        foreach (var category in categories)
+        {
+            if (!seen.Add(category)) continue;
+            grids.Add(GetOrCreateCategoryGrid(root, category, out _));
+        }
+
+        if (grids.Count > 0)
+        {
+            DesktopGridLayout.EnsureRoot(root);
+        }
+
+        return grids;
+    }
+
+    
+    private WidgetLayout GetOrCreateCategoryGrid(string root, string category, out bool created)
+    {
+        var directory = DesktopGridLayout.GetCategoryDirectory(root, category);
+
+        
+        var layout = _store.Widgets.FirstOrDefault(w =>
+            string.Equals(NormalizePath(w.Directory), NormalizePath(directory), StringComparison.OrdinalIgnoreCase));
+
+        created = layout is null;
+
+        if (layout is null)
+        {
+            layout = _store.Create(category, directory, category);
+
+            var slot = _store.Widgets.Count - 1;
+            layout.Left = 80 + (slot % 3) * 390;
+            layout.Top = 80 + (slot / 3) * 350;
+        }
+        else
+        {
+            _store.EnsureDirectory(layout);
+        }
+
+        return layout;
+    }
+
+    
+    public void HandleAutoOrganized(string category)
+    {
+        if (string.IsNullOrWhiteSpace(category)) return;
+
+        var root = DesktopGridLayout.GetRoot(_config.Settings);
+        var grid = GetOrCreateCategoryGrid(root, category, out var created);
+        _store.Save();
+
+        if (created)
+        {
+            _widgetManager.Show(grid);
+        }
+
+        OnPropertyChanged(nameof(Widgets));
+        StatusText = created
+            ? $"已自动归类并创建「{category}」格子"
+            : $"已自动归类到「{category}」格子";
+    }
+
+    private static int CategoryOrderIndex(string category)
+    {
+        for (var i = 0; i < DesktopGridLayout.CategoryOrder.Count; i++)
+        {
+            if (string.Equals(DesktopGridLayout.CategoryOrder[i], category, StringComparison.OrdinalIgnoreCase))
+            {
+                return i;
+            }
+        }
+
+        return DesktopGridLayout.CategoryOrder.Count;
+    }
+
+    private static string NormalizePath(string path)
+    {
+        try
+        {
+            return Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        }
+        catch
+        {
+            return path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        }
+    }
+
+    private static bool IsUnder(string path, string root)
+    {
+        try
+        {
+            var p = NormalizePath(path);
+            var r = NormalizePath(root);
+            return p.StartsWith(r + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
+                   p.Equals(r, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -221,15 +277,16 @@ public sealed partial class MainViewModel : ObservableObject
         RestoreRecord(pending);
     }
 
-    /// <summary>
-    /// 合并所有目标窗格一致的整理清单，把仍留在窗格中的项目一起还原，
-    /// 避免多次整理后只还原最后一批、旧批次继续留在窗格。
-    /// </summary>
+    
+    
+    
+    
     private ManifestRecord BuildPendingRestore(ManifestRecord latest)
     {
         var combined = new ManifestRecord
         {
             Timestamp = latest.Timestamp,
+            RootDirectory = latest.RootDirectory,
             FolderTarget = latest.FolderTarget,
             FileTarget = latest.FileTarget
         };
@@ -259,9 +316,17 @@ public sealed partial class MainViewModel : ObservableObject
         return combined;
     }
 
-    private static bool HasSameTargets(ManifestRecord a, ManifestRecord b) =>
-        string.Equals(a.FolderTarget, b.FolderTarget, StringComparison.OrdinalIgnoreCase) &&
-        string.Equals(a.FileTarget, b.FileTarget, StringComparison.OrdinalIgnoreCase);
+    private static bool HasSameTargets(ManifestRecord a, ManifestRecord b)
+    {
+        
+        if (!string.IsNullOrWhiteSpace(a.RootDirectory) || !string.IsNullOrWhiteSpace(b.RootDirectory))
+        {
+            return string.Equals(a.RootDirectory, b.RootDirectory, StringComparison.OrdinalIgnoreCase);
+        }
+
+        return string.Equals(a.FolderTarget, b.FolderTarget, StringComparison.OrdinalIgnoreCase) &&
+               string.Equals(a.FileTarget, b.FileTarget, StringComparison.OrdinalIgnoreCase);
+    }
 
     private static bool TargetExists(ManifestEntry entry) =>
         entry.Kind == OrganizeKind.Folder ? Directory.Exists(entry.Target) : File.Exists(entry.Target);
@@ -286,7 +351,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (record.Entries.Count > 0 &&
             !_dialogs.Confirm("还原整理",
-                $"将 {record.Entries.Count} 项从窗格移回桌面原位？\n" +
+                $"将 {record.Entries.Count} 项从格子移回桌面原位？\n" +
                 "同名不覆盖，已被删除或移动的项目会跳过。"))
         {
             return;
@@ -294,10 +359,10 @@ public sealed partial class MainViewModel : ObservableObject
 
         var result = record.Entries.Count > 0 ? _organizer.Restore(record) : new RestoreResult();
 
-        // 清单之外残留在窗格里的项目（历史清单缺失或手动拖入），询问后一并移回桌面
+        
         var leftoverCount = CountPaneLeftovers(record);
-        if (leftoverCount > 0 && _dialogs.Confirm("清理窗格",
-                $"窗格中还有 {leftoverCount} 项没有对应的整理记录，是否一并移回桌面？"))
+        if (leftoverCount > 0 && _dialogs.Confirm("清理格子",
+                $"格子中还有 {leftoverCount} 项没有对应的整理记录，是否一并移回桌面？"))
         {
             foreach (var directory in GetPaneDirectories(record))
             {
@@ -310,7 +375,7 @@ public sealed partial class MainViewModel : ObservableObject
             StatusText = "没有可还原的项目";
             if (leftoverCount == 0)
             {
-                _dialogs.ShowMessage("还原整理", "窗格中没有可还原的项目。");
+                _dialogs.ShowMessage("还原整理", "格子中没有可还原的项目。");
             }
 
             return;
@@ -321,7 +386,7 @@ public sealed partial class MainViewModel : ObservableObject
         _dialogs.ShowResult(ResultViewModel.FromRestore(result, record));
     }
 
-    /// <summary>整理/还原后重排桌面图标；资源管理器移除图标有延迟，稍后再补一次。</summary>
+    
     private void ArrangeDesktopIcons()
     {
         _shell.ArrangeDesktopIcons();
@@ -335,9 +400,8 @@ public sealed partial class MainViewModel : ObservableObject
             await Task.Delay(900).ConfigureAwait(false);
             _shell.ArrangeDesktopIcons();
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            Debug.WriteLine($"[Main] 延迟重排桌面图标失败: {ex.Message}");
         }
     }
 
@@ -353,6 +417,14 @@ public sealed partial class MainViewModel : ObservableObject
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        if (!string.IsNullOrWhiteSpace(record.RootDirectory) && Directory.Exists(record.RootDirectory))
+        {
+            foreach (var directory in Directory.GetDirectories(record.RootDirectory))
+            {
+                if (seen.Add(directory)) yield return directory;
+            }
+        }
+
         if (!string.IsNullOrWhiteSpace(record.FolderTarget) && seen.Add(record.FolderTarget))
         {
             yield return record.FolderTarget;
@@ -361,6 +433,17 @@ public sealed partial class MainViewModel : ObservableObject
         if (!string.IsNullOrWhiteSpace(record.FileTarget) && seen.Add(record.FileTarget))
         {
             yield return record.FileTarget;
+        }
+
+        foreach (var entry in record.Entries)
+        {
+            if (string.IsNullOrWhiteSpace(entry.Target)) continue;
+
+            var directory = Path.GetDirectoryName(entry.Target);
+            if (!string.IsNullOrWhiteSpace(directory) && seen.Add(directory) && Directory.Exists(directory))
+            {
+                yield return directory;
+            }
         }
     }
 
@@ -378,9 +461,8 @@ public sealed partial class MainViewModel : ObservableObject
                     .Count(p => !Path.GetFileName(p)
                         .Equals("desktop.ini", StringComparison.OrdinalIgnoreCase));
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                Debug.WriteLine($"[Main] 统计窗格剩余项失败 {directory}: {ex.Message}");
             }
         }
 
@@ -403,14 +485,21 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void NewWidget()
     {
-        var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        var suggestedDirectory = Path.Combine(documents, "DeskBox", $"窗格{_store.Widgets.Count + 1}");
+        var root = DesktopGridLayout.GetRoot(_config.Settings);
+        var suggestedDirectory = Path.Combine(root, $"自定义{_store.Widgets.Count + 1}");
 
-        var vm = new NewWidgetViewModel($"窗格 {_store.Widgets.Count + 1}", suggestedDirectory);
+        var vm = new NewWidgetViewModel($"自定义 {_store.Widgets.Count + 1}", suggestedDirectory);
         if (_dialogs.ShowNewWidget(vm) != true) return;
 
         var layout = _store.Create(vm.Title,
             string.IsNullOrWhiteSpace(vm.Directory) ? null : vm.Directory);
+
+        
+        var defaultRoot = DesktopGridLayout.GetDefaultRoot();
+        if (IsUnder(layout.Directory, defaultRoot))
+        {
+            DesktopGridLayout.EnsureRoot(defaultRoot);
+        }
 
         _widgetManager.Show(layout);
         OnPropertyChanged(nameof(Widgets));
@@ -431,14 +520,14 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (layout is null) return;
 
-        var name = _dialogs.PromptText("重命名窗格", "窗格名称", layout.Title);
+        var name = _dialogs.PromptText("重命名格子", "格子名称", layout.Title);
         if (string.IsNullOrWhiteSpace(name)) return;
 
         layout.Title = name.Trim();
         _store.Save();
         _widgetManager.RefreshTitle(layout);
         OnPropertyChanged(nameof(Widgets));
-        StatusText = "已重命名窗格";
+        StatusText = "已重命名格子";
     }
 
     [RelayCommand]
@@ -446,8 +535,8 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (layout is null) return;
 
-        if (!_dialogs.Confirm("删除窗格",
-                $"删除窗格「{layout.Title}」？\n窗格会从程序里移除。"))
+        if (!_dialogs.Confirm("删除格子",
+                $"删除格子「{layout.Title}」？\n格子会从程序里移除。"))
         {
             return;
         }
@@ -462,8 +551,8 @@ public sealed partial class MainViewModel : ObservableObject
                 : "目录是空的。";
 
             deleteDirectory = _dialogs.Confirm("删除目录",
-                $"是否同时把窗格目录移入回收站？\n\n{layout.Directory}\n\n{detail}\n\n" +
-                "选择「否」只删除窗格，目录与文件保留。");
+                $"是否同时把格子目录移入回收站？\n\n{layout.Directory}\n\n{detail}\n\n" +
+                "选择「否」只删除格子，目录与文件保留。");
         }
 
         _widgetManager.Remove(layout, deleteDirectory);

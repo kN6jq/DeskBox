@@ -6,25 +6,28 @@ using Microsoft.Win32;
 
 namespace DeskBox.ViewModels;
 
-/// <summary>设置窗口 ViewModel（保存后才写入 settings.json）。</summary>
+
 public sealed partial class SettingsViewModel : ObservableObject
 {
     private readonly IConfigService _config;
     private readonly IAutostartService _autostart;
+    private readonly IDesktopContextMenuService _contextMenu;
 
-    public SettingsViewModel(IConfigService config, IAutostartService autostart)
+    public SettingsViewModel(IConfigService config, IAutostartService autostart,
+        IDesktopContextMenuService? contextMenu = null)
     {
         _config = config;
         _autostart = autostart;
+        _contextMenu = contextMenu ?? new DesktopContextMenuService();
 
         var settings = config.Settings;
 
         _runAtStartup = autostart.IsEnabled;
-        _groupFilesByType = settings.GroupFilesByType;
+        _desktopContextMenu = settings.DesktopContextMenu;
+        _autoOrganizeNewFiles = settings.AutoOrganizeNewFiles;
+        _organizeRootDirectory = settings.OrganizeRootDirectory;
         _includeCommonDesktop = settings.IncludeCommonDesktop;
         _skipHiddenAndSystem = settings.SkipHiddenAndSystem;
-        _bucketTodayHours = settings.BucketTodayHours;
-        _bucketWeekDays = settings.BucketWeekDays;
         _moveOnDrop = settings.DragInBehavior == DragInBehavior.Move;
         _panelOpacity = Math.Clamp(settings.PanelOpacity, 0.5, 1.0);
         _neverMoveNames = string.Join(Environment.NewLine, settings.NeverMoveNames);
@@ -34,16 +37,25 @@ public sealed partial class SettingsViewModel : ObservableObject
         _isSystemTheme = settings.Theme == ThemeMode.System;
     }
 
-    /// <summary>请求关闭窗口。</summary>
+    
     public event EventHandler? RequestClose;
 
     public bool Saved { get; private set; }
+
+    
+    public string DefaultRootHint => $"留空使用默认目录：{DesktopGridLayout.GetDefaultRoot()}";
 
     [ObservableProperty]
     private bool _runAtStartup;
 
     [ObservableProperty]
-    private bool _groupFilesByType;
+    private bool _desktopContextMenu;
+
+    [ObservableProperty]
+    private bool _autoOrganizeNewFiles;
+
+    [ObservableProperty]
+    private string _organizeRootDirectory;
 
     [ObservableProperty]
     private bool _includeCommonDesktop;
@@ -51,13 +63,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     private bool _skipHiddenAndSystem;
 
-    [ObservableProperty]
-    private double _bucketTodayHours;
-
-    [ObservableProperty]
-    private double _bucketWeekDays;
-
-    /// <summary>true = 拖入时移动，false = 复制。</summary>
+    
     [ObservableProperty]
     private bool _moveOnDrop;
 
@@ -77,15 +83,30 @@ public sealed partial class SettingsViewModel : ObservableObject
     private bool _isSystemTheme;
 
     [RelayCommand]
+    private void BrowseOrganizeRoot()
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = "选择桌面收纳根目录",
+            Multiselect = false
+        };
+
+        if (dialog.ShowDialog() == true)
+        {
+            OrganizeRootDirectory = dialog.FolderName;
+        }
+    }
+
+    [RelayCommand]
     private void Save()
     {
         var settings = _config.Settings;
 
-        settings.GroupFilesByType = GroupFilesByType;
+        settings.OrganizeRootDirectory = (OrganizeRootDirectory ?? string.Empty).Trim();
+        settings.DesktopContextMenu = DesktopContextMenu;
+        settings.AutoOrganizeNewFiles = AutoOrganizeNewFiles;
         settings.IncludeCommonDesktop = IncludeCommonDesktop;
         settings.SkipHiddenAndSystem = SkipHiddenAndSystem;
-        settings.BucketTodayHours = BucketTodayHours <= 0 ? 24 : BucketTodayHours;
-        settings.BucketWeekDays = BucketWeekDays <= 0 ? 7 : BucketWeekDays;
         settings.DragInBehavior = MoveOnDrop ? DragInBehavior.Move : DragInBehavior.Copy;
         settings.PanelOpacity = Math.Clamp(PanelOpacity, 0.5, 1.0);
         settings.Theme = IsDarkTheme ? ThemeMode.Dark
@@ -101,6 +122,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
         _config.SaveSettings();
         _autostart.SetEnabled(RunAtStartup);
+        _contextMenu.Apply(DesktopContextMenu);
 
         Saved = true;
         RequestClose?.Invoke(this, EventArgs.Empty);
