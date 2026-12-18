@@ -91,6 +91,23 @@ public static class DesktopClassifier
     };
 
     
+    public static string? MatchCustomCategory(IEnumerable<AutoOrganizeRule> rules, string fileName)
+    {
+        foreach (var rule in rules)
+        {
+            if (string.IsNullOrWhiteSpace(rule.Pattern) || string.IsNullOrWhiteSpace(rule.Category)) continue;
+
+            var pattern = rule.Pattern.Trim();
+            var matched = pattern.Contains('*') || pattern.Contains('?')
+                ? FileSystemName.MatchesSimpleExpression(pattern, fileName, ignoreCase: true)
+                : string.Equals(pattern, fileName, StringComparison.OrdinalIgnoreCase);
+
+            if (matched) return rule.Category.Trim();
+        }
+
+        return null;
+    }
+
     public static bool MatchesWhitelist(string fileName, IEnumerable<string>? patterns)
     {
         if (patterns is null) return false;

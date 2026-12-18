@@ -7,7 +7,7 @@
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:NewWidgetViewModel}"
         Title="新建格子"
-        Width="480" Height="250" ResizeMode="NoResize"
+        Width="480" Height="320" ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource AppBackgroundBrush}"
         Foreground="{DynamicResource AppForegroundBrush}"
@@ -18,31 +18,44 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0">
+            <TextBlock Text="类型" FontSize="11.5" Margin="0,0,0,4" />
+            <ComboBox ItemsSource="{Binding KindOptions}"
+                      SelectedItem="{Binding SelectedKind}"
+                      DisplayMemberPath="Label"
+                      VerticalContentAlignment="Center" />
+            <TextBlock Text="{Binding KindHint}" FontSize="10" Margin="0,4,0,0"
+                       Foreground="{DynamicResource AppSubtleBrush}" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="1" Margin="0,12,0,0">
             <TextBlock Text="名称" FontSize="11.5" Margin="0,0,0,4" />
             <TextBox Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}"
                      VerticalContentAlignment="Center" />
         </StackPanel>
 
-        <StackPanel Grid.Row="1" Margin="0,12,0,0">
-            <TextBlock Text="目录（不存在会自动创建）" FontSize="11.5" Margin="0,0,0,4" />
+        <StackPanel Grid.Row="2" Margin="0,12,0,0">
+            <TextBlock Text="{Binding DirectoryLabel}" FontSize="11.5" Margin="0,0,0,4" />
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBox Text="{Binding Directory, UpdateSourceTrigger=PropertyChanged}"
-                         VerticalContentAlignment="Center" />
+                         VerticalContentAlignment="Center"
+                         IsEnabled="{Binding IsDirectoryEditable}" />
                 <Button Grid.Column="1" Content="浏览…" Style="{StaticResource GhostButton}"
-                        Command="{Binding BrowseCommand}" Margin="8,0,0,0" />
+                        Command="{Binding BrowseCommand}" Margin="8,0,0,0"
+                        IsEnabled="{Binding IsDirectoryEditable}" />
             </Grid>
         </StackPanel>
 
-        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
             <Button Content="取消" Style="{StaticResource GhostButton}" Width="84"
                     Command="{Binding CancelCommand}" Margin="0,0,8,0" />
             <Button Content="创建" Style="{StaticResource AppButton}" Width="84"

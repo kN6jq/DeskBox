@@ -1,11 +1,26 @@
 namespace DeskBox.Models;
 
 
+public enum WidgetKind
+{
+    Category,
+    Files,
+    Folders,
+    FolderMap
+}
+
+
 public enum GridSortMode
 {
     Name,
     Modified,
     Size
+}
+
+public enum WidgetViewMode
+{
+    Grid,
+    List
 }
 
 
@@ -19,6 +34,9 @@ public sealed class WidgetLayout
     public string Title { get; set; } = "格子";
 
     
+    public WidgetKind Kind { get; set; } = WidgetKind.Category;
+
+
     public string Category { get; set; } = string.Empty;
 
     
@@ -37,4 +55,22 @@ public sealed class WidgetLayout
 
     
     public List<string> HiddenPaths { get; set; } = new();
+
+    public bool IsLocked { get; set; }
+
+    public bool IsPinned { get; set; }
+
+    public WidgetViewMode ViewMode { get; set; } = WidgetViewMode.Grid;
+
+    public List<string> CollapsedBuckets { get; set; } = new();
+
+    public string KindLabel => Kind switch
+    {
+        WidgetKind.Files => "我的文件",
+        WidgetKind.Folders => "我的文件夹",
+        WidgetKind.FolderMap => "文件夹映射",
+        _ => "分类格子"
+    };
+
+    public bool IsReadOnly => Kind == WidgetKind.FolderMap;
 }

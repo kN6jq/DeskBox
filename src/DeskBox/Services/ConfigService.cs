@@ -98,6 +98,7 @@ public sealed class ConfigService : IConfigService
 
         
         loaded.NeverMoveNames ??= new List<string>();
+        loaded.AutoOrganizeRules ??= new List<AutoOrganizeRule>();
         _settings = loaded;
     }
 

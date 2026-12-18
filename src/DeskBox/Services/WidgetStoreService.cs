@@ -11,7 +11,8 @@ public interface IWidgetStoreService
     void Load();
 
     
-    WidgetLayout Create(string? title = null, string? directory = null, string? category = null);
+    WidgetLayout Create(string? title = null, string? directory = null, string? category = null,
+        WidgetKind kind = WidgetKind.Category);
 
     void Remove(WidgetLayout layout);
 
@@ -46,6 +47,17 @@ public sealed class WidgetStoreService : IWidgetStoreService
         {
             if (layout is null || string.IsNullOrWhiteSpace(layout.Id)) continue;
             if (string.IsNullOrWhiteSpace(layout.Title)) layout.Title = "格子";
+            if (layout.Kind == WidgetKind.FolderMap)
+            {
+                layout.Title = string.IsNullOrWhiteSpace(layout.Title) ? "文件夹映射" : layout.Title;
+                layout.Directory = layout.Directory?.Trim() ?? string.Empty;
+            }
+            else if (string.IsNullOrWhiteSpace(layout.Directory))
+            {
+                layout.Directory = layout.Kind is WidgetKind.Files or WidgetKind.Folders
+                    ? DesktopGridLayout.GetRoot(_config.Settings)
+                    : GetDefaultPanelDirectory(Widgets.Count + 1);
+            }
             if (layout.Width < 200) layout.Width = 360;
             if (layout.Height < 120) layout.Height = 320;
             EnsureDirectory(layout);
@@ -53,19 +65,36 @@ public sealed class WidgetStoreService : IWidgetStoreService
         }
     }
 
-    public WidgetLayout Create(string? title = null, string? directory = null, string? category = null)
+    public WidgetLayout Create(string? title = null, string? directory = null, string? category = null,
+        WidgetKind kind = WidgetKind.Category)
     {
         var index = Widgets.Count + 1;
+        var defaultTitle = kind switch
+        {
+            WidgetKind.Files => "我的文件",
+            WidgetKind.Folders => "我的文件夹",
+            WidgetKind.FolderMap => "文件夹映射",
+            _ => $"格子 {index}"
+        };
+
         var layout = new WidgetLayout
         {
             Id = Guid.NewGuid().ToString("N"),
-            Title = string.IsNullOrWhiteSpace(title) ? $"格子 {index}" : title!.Trim(),
+            Title = string.IsNullOrWhiteSpace(title) ? defaultTitle : title!.Trim(),
+            Kind = kind,
             Category = category?.Trim() ?? string.Empty,
-            Directory = string.IsNullOrWhiteSpace(directory) ? GetDefaultPanelDirectory(index) : directory!.Trim(),
+            Directory = string.IsNullOrWhiteSpace(directory)
+                ? kind is WidgetKind.Files or WidgetKind.Folders
+                    ? DesktopGridLayout.GetRoot(_config.Settings)
+                    : GetDefaultPanelDirectory(index)
+                : directory!.Trim(),
             Left = 120 + (index - 1) * 36,
             Top = 120 + (index - 1) * 36,
             Width = 360,
-            Height = 320
+            Height = 320,
+            ViewMode = _config.Settings.DefaultWidgetView,
+            IsPinned = _config.Settings.DefaultPinWidgets,
+            IsLocked = _config.Settings.DefaultLockWidgets
         };
 
         EnsureDirectory(layout);
@@ -92,9 +121,13 @@ public sealed class WidgetStoreService : IWidgetStoreService
 
     public void EnsureDirectory(WidgetLayout layout)
     {
+        if (layout.IsReadOnly) return;
+
         if (string.IsNullOrWhiteSpace(layout.Directory))
         {
-            layout.Directory = GetDefaultPanelDirectory(Widgets.Count + 1);
+            layout.Directory = layout.Kind is WidgetKind.Files or WidgetKind.Folders
+                ? DesktopGridLayout.GetRoot(_config.Settings)
+                : GetDefaultPanelDirectory(Widgets.Count + 1);
         }
 
         try
@@ -118,7 +151,9 @@ public sealed class WidgetStoreService : IWidgetStoreService
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var layout in Widgets)
         {
-            if (!string.IsNullOrWhiteSpace(layout.Directory))
+            if (layout.IsReadOnly || string.IsNullOrWhiteSpace(layout.Directory)) continue;
+
+            if (IsUnder(layout.Directory, root))
             {
                 used.Add(Normalize(layout.Directory));
             }
@@ -146,6 +181,20 @@ public sealed class WidgetStoreService : IWidgetStoreService
 
     private string GetDefaultPanelDirectory(int index) =>
         Path.Combine(_defaultRoot, $"格子{index}");
+
+    private static bool IsUnder(string path, string root)
+    {
+        try
+        {
+            var p = Normalize(path);
+            var r = Normalize(root);
+            return p.StartsWith(r + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
 
     private static string Normalize(string path)
     {

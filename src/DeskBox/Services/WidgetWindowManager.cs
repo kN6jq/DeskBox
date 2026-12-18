@@ -52,6 +52,8 @@ public interface IWidgetHost
     void Remove(WidgetLayout layout, bool deleteDirectory);
 
     void RefreshTitle(WidgetLayout layout);
+
+    void RefreshAll();
 }
 
 
@@ -354,19 +356,48 @@ public sealed class WidgetWindowManager : IWidgetHost, IDisposable
         }
 
         var viewModel = new WidgetPanelViewModel(
-            layout, _config, _store, _shell, _icons, _fileOps, _recycleBin, _dialogs);
+            layout, _config, _store, _shell, _icons, _fileOps, _recycleBin, _dialogs, this);
 
         var window = new WidgetPanelWindow(viewModel) { ShowActivated = activate };
         window.Closed += (_, _) => _windows.Remove(layout.Id);
 
         _windows[layout.Id] = window;
+        window.HandleCreated += window => OnWidgetHandleCreated(layout.Id, window);
         window.Show();
+
+        if (window.Handle != IntPtr.Zero) PlaceNewWidget(layout.Id, window);
 
         
         
         if (_lastLayer == DesktopLayerTarget.DesktopTopmost)
         {
             window.PlaceOnDesktopTop();
+        }
+        else
+        {
+            window.PlaceBehindWindow(FindLowestApplicationWindow());
+        }
+    }
+
+    private void OnWidgetHandleCreated(string layoutId, WidgetPanelWindow window)
+    {
+        if (!_windows.TryGetValue(layoutId, out var registered) || !ReferenceEquals(registered, window)) return;
+
+        window.DetachHandleCreated();
+        PlaceNewWidget(layoutId, window);
+    }
+
+    private void PlaceNewWidget(string layoutId, WidgetPanelWindow window)
+    {
+        if (!_windows.TryGetValue(layoutId, out var registered) || !ReferenceEquals(registered, window)) return;
+
+        if (_lastLayer == DesktopLayerTarget.DesktopTopmost)
+        {
+            window.PlaceOnDesktopTop();
+        }
+        else
+        {
+            window.PlaceBehindWindow(FindLowestApplicationWindow());
         }
     }
 
@@ -422,6 +453,21 @@ public sealed class WidgetWindowManager : IWidgetHost, IDisposable
         if (_windows.TryGetValue(layout.Id, out var window))
         {
             window.RefreshTitle();
+        }
+    }
+
+    public void RefreshAll()
+    {
+        foreach (var window in _windows.Values.ToList())
+        {
+            try
+            {
+                window.RefreshContent();
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("Widget", ex);
+            }
         }
     }
 

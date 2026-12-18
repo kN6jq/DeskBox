@@ -38,7 +38,27 @@ public sealed partial class WidgetFileItemViewModel : ObservableObject
 
     public string TimeText => Entry.ModifiedText;
 
-    public string ToolTipText => $"{Entry.Name}\n{Entry.FullPath}";
+    public string KindText => Entry.KindText;
+
+    public string SearchText => $"{Entry.Name}\n{Entry.FullPath}\n{Entry.KindText}";
+
+    public bool IsBucketHeader => Entry.Bucket.Length > 0 && string.IsNullOrEmpty(Entry.FullPath);
+
+    public string BucketText => Entry.Bucket;
+
+    public string BucketGlyph => _owner.IsBucketCollapsed(Entry.Bucket) ? "▸" : "▾";
+
+    public string BucketToolTip => _owner.IsBucketCollapsed(Entry.Bucket) ? "展开分组" : "折叠分组";
+
+    public string ToolTipText => IsBucketHeader
+        ? BucketText
+        : $"{Entry.Name}\n{Entry.FullPath}\n{KindText} · {Entry.SizeText}\n修改时间：{Entry.Modified:yyyy-MM-dd HH:mm:ss}";
+
+    public void NotifyBucketStateChanged()
+    {
+        OnPropertyChanged(nameof(BucketGlyph));
+        OnPropertyChanged(nameof(BucketToolTip));
+    }
 
     
     [ObservableProperty]
@@ -47,13 +67,20 @@ public sealed partial class WidgetFileItemViewModel : ObservableObject
     [RelayCommand]
     private void Open()
     {
+        if (IsBucketHeader) return;
         if (IsDirectory) _shell.OpenFolder(FullPath);
         else _shell.OpenPath(FullPath);
     }
 
     [RelayCommand]
-    private void CopyPath() => _shell.CopyToClipboard(FullPath);
+    private void CopyPath()
+    {
+        if (!IsBucketHeader) _shell.CopyToClipboard(FullPath);
+    }
 
     [RelayCommand]
-    private void HideFromList() => _owner.HidePath(FullPath);
+    private void HideFromList()
+    {
+        if (!IsBucketHeader) _owner.HidePath(FullPath);
+    }
 }

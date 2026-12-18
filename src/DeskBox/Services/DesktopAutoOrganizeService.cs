@@ -167,7 +167,8 @@ public sealed class DesktopAutoOrganizeService : IDesktopAutoOrganizeService
 
         var categoryName = isDirectory
             ? DesktopClassifier.FolderCategoryName
-            : DesktopClassifier.CategoryFolderName(DesktopClassifier.CategoryOf(name));
+            : DesktopClassifier.MatchCustomCategory(settings.AutoOrganizeRules, name)
+              ?? DesktopClassifier.CategoryFolderName(DesktopClassifier.CategoryOf(name));
 
         var targetDirectory = DesktopGridLayout.GetCategoryDirectory(root, categoryName);
         var target = Path.Combine(targetDirectory, name);

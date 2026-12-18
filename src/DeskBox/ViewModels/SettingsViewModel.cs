@@ -30,7 +30,14 @@ public sealed partial class SettingsViewModel : ObservableObject
         _skipHiddenAndSystem = settings.SkipHiddenAndSystem;
         _moveOnDrop = settings.DragInBehavior == DragInBehavior.Move;
         _panelOpacity = Math.Clamp(settings.PanelOpacity, 0.5, 1.0);
+        _isGridView = settings.DefaultWidgetView != WidgetViewMode.List;
+        _isListView = settings.DefaultWidgetView == WidgetViewMode.List;
+        _defaultPinWidgets = settings.DefaultPinWidgets;
+        _defaultLockWidgets = settings.DefaultLockWidgets;
+        _hoverExpandCollapsed = settings.HoverExpandCollapsed;
         _neverMoveNames = string.Join(Environment.NewLine, settings.NeverMoveNames);
+        _autoOrganizeRulesText = string.Join(Environment.NewLine,
+            settings.AutoOrganizeRules.Select(r => $"{r.Pattern}={r.Category}"));
 
         _isLightTheme = settings.Theme == ThemeMode.Light;
         _isDarkTheme = settings.Theme == ThemeMode.Dark;
@@ -71,7 +78,30 @@ public sealed partial class SettingsViewModel : ObservableObject
     private double _panelOpacity;
 
     [ObservableProperty]
+    private bool _isGridView;
+
+    [ObservableProperty]
+    private bool _isListView;
+
+    [ObservableProperty]
+    private bool _applyViewToAllWidgets;
+
+    [ObservableProperty]
+    private bool _defaultPinWidgets;
+
+    [ObservableProperty]
+    private bool _defaultLockWidgets;
+
+    [ObservableProperty]
+    private bool _hoverExpandCollapsed;
+
+    public WidgetViewMode DefaultWidgetView => IsListView ? WidgetViewMode.List : WidgetViewMode.Grid;
+
+    [ObservableProperty]
     private string _neverMoveNames;
+
+    [ObservableProperty]
+    private string _autoOrganizeRulesText;
 
     [ObservableProperty]
     private bool _isLightTheme;
@@ -109,6 +139,10 @@ public sealed partial class SettingsViewModel : ObservableObject
         settings.SkipHiddenAndSystem = SkipHiddenAndSystem;
         settings.DragInBehavior = MoveOnDrop ? DragInBehavior.Move : DragInBehavior.Copy;
         settings.PanelOpacity = Math.Clamp(PanelOpacity, 0.5, 1.0);
+        settings.DefaultWidgetView = IsListView ? WidgetViewMode.List : WidgetViewMode.Grid;
+        settings.DefaultPinWidgets = DefaultPinWidgets;
+        settings.DefaultLockWidgets = DefaultLockWidgets;
+        settings.HoverExpandCollapsed = HoverExpandCollapsed;
         settings.Theme = IsDarkTheme ? ThemeMode.Dark
             : IsLightTheme ? ThemeMode.Light
             : ThemeMode.System;
@@ -119,6 +153,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             .Where(s => s.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
+        settings.AutoOrganizeRules = ParseRules(AutoOrganizeRulesText);
 
         _config.SaveSettings();
         _autostart.SetEnabled(RunAtStartup);
@@ -133,5 +168,28 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         Saved = false;
         RequestClose?.Invoke(this, EventArgs.Empty);
+    }
+
+    private static List<AutoOrganizeRule> ParseRules(string? text)
+    {
+        var rules = new List<AutoOrganizeRule>();
+        if (string.IsNullOrWhiteSpace(text)) return rules;
+
+        foreach (var raw in text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0) continue;
+
+            var index = line.IndexOf('=');
+            if (index <= 0 || index >= line.Length - 1) continue;
+
+            var pattern = line[..index].Trim();
+            var category = line[(index + 1)..].Trim();
+            if (pattern.Length == 0 || category.Length == 0) continue;
+
+            rules.Add(new AutoOrganizeRule { Pattern = pattern, Category = category });
+        }
+
+        return rules;
     }
 }

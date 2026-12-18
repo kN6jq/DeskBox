@@ -7,8 +7,10 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using DeskBox.Models;
 using DeskBox.Services;
 using DeskBox.ViewModels;
+using Microsoft.Win32;
 
 namespace DeskBox.Views;
 
@@ -19,7 +21,6 @@ namespace DeskBox.Views;
 public partial class WidgetPanelWindow : Window
 {
     private const double CollapsedHeight = 50;
-    private const double CollapsedWidth = 220;
     private const double MinExpandedHeight = 140;
 
     private static readonly IntPtr HwndTopmost = new(-1);
@@ -53,6 +54,10 @@ public partial class WidgetPanelWindow : Window
     private DispatcherTimer? _restoreTimer;
     private int _restoreAttempts;
 
+    public event Action<WidgetPanelWindow>? HandleCreated;
+
+    public void DetachHandleCreated() => HandleCreated = null;
+
     public WidgetPanelWindow(WidgetPanelViewModel viewModel)
     {
         InitializeComponent();
@@ -64,11 +69,14 @@ public partial class WidgetPanelWindow : Window
 
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         _viewModel.HideRequested += OnHideRequested;
+        _viewModel.FolderMapRequested += OnFolderMapRequested;
+        _viewModel.FolderMapDirectoryRequested += OnFolderMapDirectoryRequested;
 
         LocationChanged += OnLayoutChanged;
         SizeChanged += OnLayoutChanged;
         MouseEnter += OnMouseEnter;
         MouseLeave += OnMouseLeave;
+        DragLeave += OnDragLeave;
         Closing += OnClosing;
         Closed += OnClosed;
 
@@ -140,7 +148,7 @@ public partial class WidgetPanelWindow : Window
         _expandedWidth = Clamp(_expandedWidth, MinWidth, Math.Max(MinWidth, right - left - 24));
         _expandedHeight = Clamp(_expandedHeight, MinExpandedHeight, Math.Max(MinExpandedHeight, bottom - top - 24));
 
-        Width = _viewModel.IsCollapsed ? CollapsedWidth : _expandedWidth;
+        Width = _expandedWidth;
         Height = _viewModel.IsCollapsed ? CollapsedHeight : _expandedHeight;
 
         Left = _viewModel.LayoutLeft;
@@ -162,7 +170,7 @@ public partial class WidgetPanelWindow : Window
         _expandedWidth = Clamp(_expandedWidth, MinWidth, Math.Max(MinWidth, right - left - 24));
         _expandedHeight = Clamp(_expandedHeight, MinExpandedHeight, Math.Max(MinExpandedHeight, bottom - top - 24));
 
-        Width = _viewModel.IsCollapsed ? CollapsedWidth : _expandedWidth;
+        Width = _expandedWidth;
         Height = _viewModel.IsCollapsed ? CollapsedHeight : _expandedHeight;
 
         ClampInScreen();
@@ -177,6 +185,7 @@ public partial class WidgetPanelWindow : Window
     {
         base.OnSourceInitialized(e);
         ApplyToolWindowStyle();
+        HandleCreated?.Invoke(this);
     }
 
     
@@ -227,7 +236,6 @@ public partial class WidgetPanelWindow : Window
         var handle = Handle;
         if (handle == IntPtr.Zero) return;
 
-        
         
         SetWindowPos(handle, HwndNotTopmost, 0, 0, 0, 0,
             SwpNoMove | SwpNoSize | SwpNoActivate);
@@ -280,12 +288,58 @@ public partial class WidgetPanelWindow : Window
         {
             ApplyCollapsedState();
         }
+        else if (e.PropertyName == nameof(WidgetPanelViewModel.IsLocked))
+        {
+            var brush = (Brush)FindResource("AppAccentBrush");
+            RootBorder.BorderBrush = _viewModel.IsLocked ? brush : (Brush)FindResource("AppBorderBrush");
+        }
+        else if (e.PropertyName == nameof(WidgetPanelViewModel.IsPinned) && _viewModel.IsPinned)
+        {
+            _autoExpanded = false;
+        }
+    }
+
+    public bool IsLocked => _viewModel.IsLocked;
+
+    public void RefreshContent()
+    {
+        _viewModel.LoadItems();
+        _viewModel.RefreshAppearance();
     }
 
     private void OnHideRequested(object? sender, EventArgs e)
     {
         _viewModel.PersistLayout();
         Hide();
+    }
+
+    private void OnFolderMapRequested(object? sender, string path)
+    {
+        var vm = new NewWidgetViewModel(
+            Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)),
+            path)
+        {
+            Kind = WidgetKind.FolderMap
+        };
+
+        if (new DialogService().ShowNewWidget(vm) == true)
+        {
+            _viewModel.MapFolder(path);
+        }
+    }
+
+    private void OnFolderMapDirectoryRequested(object? sender, EventArgs e)
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = "重新选择映射目录",
+            Multiselect = false
+        };
+
+        if (dialog.ShowDialog() == true)
+        {
+            _viewModel.UpdateMappedDirectory(dialog.FolderName);
+        }
     }
 
     private void OnLayoutChanged(object? sender, EventArgs e)
@@ -300,7 +354,7 @@ public partial class WidgetPanelWindow : Window
     
     private void OnMouseEnter(object sender, MouseEventArgs e)
     {
-        if (!_viewModel.IsCollapsed) return;
+        if (!_viewModel.IsCollapsed || _viewModel.IsPinned || !_viewModel.AutoExpandOnHover) return;
 
         _autoExpanded = true;
         _viewModel.SetCollapsed(false, persist: false);
@@ -309,7 +363,7 @@ public partial class WidgetPanelWindow : Window
     
     private void OnMouseLeave(object sender, MouseEventArgs e)
     {
-        if (!_autoExpanded) return;
+        if (!_autoExpanded || _viewModel.IsPinned) return;
         if (e.LeftButton == MouseButtonState.Pressed) return;
         if (_menuOpen) return;
 
@@ -329,7 +383,7 @@ public partial class WidgetPanelWindow : Window
     {
         _menuOpen = false;
 
-        if (!_autoExpanded || IsMouseOver) return;
+        if (!_autoExpanded || _viewModel.IsPinned || IsMouseOver) return;
 
         _autoExpanded = false;
         if (!_viewModel.IsCollapsed)
@@ -341,10 +395,14 @@ public partial class WidgetPanelWindow : Window
     private void Item_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
     {
         if (sender is not FrameworkElement { DataContext: WidgetFileItemViewModel item }) return;
+        if (item.IsBucketHeader)
+        {
+            e.Handled = true;
+            return;
+        }
 
         e.Handled = true;
 
-        
         if (!item.IsSelected)
         {
             _viewModel.SelectItem(item);
@@ -356,20 +414,58 @@ public partial class WidgetPanelWindow : Window
             return;
         }
 
+        if (_viewModel.IsReadOnly)
+        {
+            ShowReadOnlyItemMenu(item);
+            return;
+        }
+
         _menuOpen = true;
 
         try
         {
             var owner = new WindowInteropHelper(this).Handle;
 
-            ShellContextMenu.Show(owner, item.FullPath,
-                new ShellContextMenu.ExtraItem("复制路径", () => item.CopyPathCommand.Execute(null)),
-                new ShellContextMenu.ExtraItem("从列表移除（不删文件）", () => item.HideFromListCommand.Execute(null)));
+            var extras = new List<ShellContextMenu.ExtraItem>
+            {
+                new("复制路径", () => item.CopyPathCommand.Execute(null))
+            };
+
+            if (_viewModel.IsMyFolders && item.IsDirectory)
+            {
+                extras.Add(new("映射为格子", () => _viewModel.RequestFolderMap(item.FullPath)));
+            }
+
+            if (!_viewModel.IsMyFiles && !_viewModel.IsMyFolders)
+            {
+                extras.Add(new("从列表移除（不删文件）", () => item.HideFromListCommand.Execute(null)));
+            }
+
+            ShellContextMenu.Show(owner, item.FullPath, extras.ToArray());
         }
         finally
         {
             EndMenuInteraction();
         }
+    }
+
+    private void ShowReadOnlyItemMenu(WidgetFileItemViewModel item)
+    {
+        MenuItem Item(string header, Action action)
+        {
+            var menuItem = new MenuItem { Header = header };
+            menuItem.Click += (_, _) => action();
+            return menuItem;
+        }
+
+        var menu = new ContextMenu();
+        menu.Items.Add(Item("打开", () => item.OpenCommand.Execute(null)));
+        menu.Items.Add(Item("复制路径", () => item.CopyPathCommand.Execute(null)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("打开映射目录", () => _viewModel.OpenDirectoryCommand.Execute(null)));
+        menu.Items.Add(Item("刷新", () => _viewModel.RefreshCommand.Execute(null)));
+        menu.PlacementTarget = this;
+        menu.IsOpen = true;
     }
 
     private void ShowBatchContextMenu()
@@ -386,9 +482,13 @@ public partial class WidgetPanelWindow : Window
         var menu = new ContextMenu();
         menu.Items.Add(Item($"打开选中的 {count} 项", () => _viewModel.OpenSelected()));
         menu.Items.Add(Item("复制路径", () => _viewModel.CopySelectedPaths()));
-        menu.Items.Add(new Separator());
-        menu.Items.Add(Item("从格子移除（不删文件）", () => _viewModel.HideSelected()));
-        menu.Items.Add(Item("删除到回收站", () => _viewModel.DeleteSelected()));
+
+        if (!_viewModel.IsReadOnly && !_viewModel.IsMyFiles && !_viewModel.IsMyFolders)
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(Item("从格子移除（不删文件）", () => _viewModel.HideSelected()));
+            menu.Items.Add(Item("删除到回收站", () => _viewModel.DeleteSelected()));
+        }
 
         menu.PlacementTarget = this;
         menu.IsOpen = true;
@@ -403,10 +503,17 @@ public partial class WidgetPanelWindow : Window
         }
         else if (e.Key == Key.Escape)
         {
-            _viewModel.ClearSelection();
+            if (_viewModel.SearchText.Length > 0 || _viewModel.SelectedTypeFilter != "全部")
+            {
+                _viewModel.ClearFiltersCommand.Execute(null);
+            }
+            else
+            {
+                _viewModel.ClearSelection();
+            }
             e.Handled = true;
         }
-        else if (e.Key == Key.Delete && _viewModel.HasSelection)
+        else if (e.Key == Key.Delete && _viewModel.HasSelection && !_viewModel.IsReadOnly)
         {
             _viewModel.DeleteSelected();
             e.Handled = true;
@@ -432,7 +539,16 @@ public partial class WidgetPanelWindow : Window
 
     private void Content_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if ((e.OriginalSource as FrameworkElement)?.DataContext is WidgetFileItemViewModel) return;
+        if ((e.OriginalSource as FrameworkElement)?.DataContext is WidgetFileItemViewModel item)
+        {
+            if (item.IsBucketHeader)
+            {
+                _potentialDrag = false;
+                return;
+            }
+
+            return;
+        }
         if (FindAncestor<ScrollBar>(e.OriginalSource as DependencyObject) is not null) return;
 
         _rubberBanding = true;
@@ -480,9 +596,10 @@ public partial class WidgetPanelWindow : Window
         var band = new Rect(_rubberStart, end);
 
         var hits = new List<WidgetFileItemViewModel>();
+        var host = _viewModel.IsListView ? ListItemsHost : ItemsHost;
         foreach (var item in _viewModel.Items)
         {
-            if (ItemsHost.ItemContainerGenerator.ContainerFromItem(item) is not FrameworkElement container) continue;
+            if (host.ItemContainerGenerator.ContainerFromItem(item) is not FrameworkElement container) continue;
             if (!container.IsVisible) continue;
 
             try
@@ -519,9 +636,7 @@ public partial class WidgetPanelWindow : Window
             ? CollapsedHeight
             : Math.Max(MinExpandedHeight, _expandedHeight);
 
-        var targetWidth = _viewModel.IsCollapsed
-            ? CollapsedWidth
-            : Math.Max(MinWidth, _expandedWidth);
+        var targetWidth = Math.Max(MinWidth, _expandedWidth);
 
         
         Width = targetWidth;
@@ -539,6 +654,8 @@ public partial class WidgetPanelWindow : Window
             _viewModel.ToggleCollapseCommand.Execute(null);
             return;
         }
+
+        if (_viewModel.IsLocked) return;
 
         if (e.ButtonState != MouseButtonState.Pressed) return;
 
@@ -587,7 +704,7 @@ public partial class WidgetPanelWindow : Window
 
     private void ResizeRight_DragDelta(object sender, DragDeltaEventArgs e)
     {
-        if (_viewModel.IsCollapsed) return;
+        if (_viewModel.IsCollapsed || _viewModel.IsLocked) return;
 
         var (_, _, right, _) = VirtualBounds();
         _expandedWidth = Clamp(Width + e.HorizontalChange, MinWidth, Math.Max(MinWidth, right - Left));
@@ -597,7 +714,7 @@ public partial class WidgetPanelWindow : Window
 
     private void ResizeBottom_DragDelta(object sender, DragDeltaEventArgs e)
     {
-        if (_viewModel.IsCollapsed) return;
+        if (_viewModel.IsCollapsed || _viewModel.IsLocked) return;
 
         var (_, _, _, bottom) = VirtualBounds();
         _expandedHeight = Clamp(Height + e.VerticalChange, MinExpandedHeight, Math.Max(MinExpandedHeight, bottom - Top));
@@ -607,7 +724,7 @@ public partial class WidgetPanelWindow : Window
 
     private void ResizeGrip_DragDelta(object sender, DragDeltaEventArgs e)
     {
-        if (_viewModel.IsCollapsed) return;
+        if (_viewModel.IsCollapsed || _viewModel.IsLocked) return;
 
         var (_, _, right, bottom) = VirtualBounds();
         _expandedWidth = Clamp(Width + e.HorizontalChange, MinWidth, Math.Max(MinWidth, right - Left));
@@ -619,15 +736,21 @@ public partial class WidgetPanelWindow : Window
 
     
 
+    private void OnDragLeave(object sender, DragEventArgs e)
+    {
+        RootBorder.ClearValue(Border.BorderBrushProperty);
+    }
+
     private void Window_DragOver(object sender, DragEventArgs e)
     {
-        if (!e.Data.GetDataPresent(DataFormats.FileDrop))
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop) || _viewModel.IsReadOnly)
         {
             e.Effects = DragDropEffects.None;
         }
         else
         {
             e.Effects = _viewModel.DragInIsMove ? DragDropEffects.Move : DragDropEffects.Copy;
+            RootBorder.BorderBrush = (Brush)FindResource("AppAccentBrush");
         }
 
         e.Handled = true;
@@ -635,6 +758,7 @@ public partial class WidgetPanelWindow : Window
 
     private void Window_Drop(object sender, DragEventArgs e)
     {
+        RootBorder.ClearValue(Border.BorderBrushProperty);
         if (e.Data.GetData(DataFormats.FileDrop) is string[] paths)
         {
             _viewModel.HandleDrop(paths);
@@ -645,6 +769,12 @@ public partial class WidgetPanelWindow : Window
 
     private void Item_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
+        if (sender is FrameworkElement { DataContext: WidgetFileItemViewModel item } && item.IsBucketHeader)
+        {
+            _potentialDrag = false;
+            return;
+        }
+
         _dragStart = e.GetPosition(this);
         _potentialDrag = true;
     }
@@ -653,6 +783,7 @@ public partial class WidgetPanelWindow : Window
     {
         if (!_potentialDrag || e.LeftButton != MouseButtonState.Pressed) return;
         if (sender is not FrameworkElement { DataContext: WidgetFileItemViewModel item }) return;
+        if (item.IsBucketHeader) return;
 
         var position = e.GetPosition(this);
         if (Math.Abs(position.X - _dragStart.X) < 5 && Math.Abs(position.Y - _dragStart.Y) < 5) return;
@@ -679,9 +810,27 @@ public partial class WidgetPanelWindow : Window
     }
 
     
+    private void Bucket_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _potentialDrag = false;
+    }
+
+    private void Bucket_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: WidgetFileItemViewModel item } || !item.IsBucketHeader) return;
+
+        _viewModel.ToggleBucketCollapsed(item.BucketText);
+        e.Handled = true;
+    }
+
     private void Item_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (sender is not FrameworkElement { DataContext: WidgetFileItemViewModel item }) return;
+        if (item.IsBucketHeader)
+        {
+            e.Handled = true;
+            return;
+        }
 
         if (e.ClickCount == 2)
         {
@@ -714,10 +863,13 @@ public partial class WidgetPanelWindow : Window
 
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         _viewModel.HideRequested -= OnHideRequested;
+        _viewModel.FolderMapRequested -= OnFolderMapRequested;
+        _viewModel.FolderMapDirectoryRequested -= OnFolderMapDirectoryRequested;
         LocationChanged -= OnLayoutChanged;
         SizeChanged -= OnLayoutChanged;
         MouseEnter -= OnMouseEnter;
         MouseLeave -= OnMouseLeave;
+        DragLeave -= OnDragLeave;
         Closing -= OnClosing;
         Closed -= OnClosed;
 

@@ -154,6 +154,10 @@ public sealed class DesktopOrganizerService : IDesktopOrganizerService
 
             
             var categoryName = DesktopGridLayout.CategoryNameOf(entry);
+            if (entry.Kind == OrganizeKind.File)
+            {
+                categoryName = DesktopClassifier.MatchCustomCategory(_config.Settings.AutoOrganizeRules, entry.Name) ?? categoryName;
+            }
             var targetDirectory = DesktopGridLayout.GetCategoryDirectory(targets.RootDirectory, categoryName);
 
             if (string.IsNullOrWhiteSpace(targetDirectory)) continue;

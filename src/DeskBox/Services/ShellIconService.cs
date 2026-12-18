@@ -21,6 +21,7 @@ public sealed class ShellIconService : IShellIconService
     private const uint FileAttributeNormal = 0x00000080;
 
     private readonly Dictionary<string, ImageSource?> _cache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, ImageSource?> _pathCache = new(StringComparer.OrdinalIgnoreCase);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct ShFileInfo
@@ -47,13 +48,18 @@ public sealed class ShellIconService : IShellIconService
     {
         var exists = isDirectory ? Directory.Exists(path) : File.Exists(path);
         var key = isDirectory ? "<dir>" : GetCacheKey(path, exists);
+        var pathKey = $"{key}|{path}";
 
-        if (_cache.TryGetValue(key, out var cached)) return cached;
+        if (_pathCache.TryGetValue(pathKey, out var pathCached)) return pathCached;
+        if (_cache.TryGetValue(key, out var cached))
+        {
+            _pathCache[pathKey] = cached;
+            return cached;
+        }
 
         ImageSource? image = null;
         var info = new ShFileInfo();
 
-        
         var name = exists
             ? path
             : isDirectory ? "folder" : "file" + Path.GetExtension(path);
@@ -80,6 +86,7 @@ public sealed class ShellIconService : IShellIconService
         }
 
         _cache[key] = image;
+        _pathCache[pathKey] = image;
         return image;
     }
 

@@ -16,6 +16,14 @@ public enum DragInBehavior
 }
 
 
+public sealed class AutoOrganizeRule
+{
+    public string Pattern { get; set; } = string.Empty;
+
+    public string Category { get; set; } = string.Empty;
+}
+
+
 
 
 public sealed class AppSettings
@@ -49,4 +57,14 @@ public sealed class AppSettings
 
     
     public List<string> NeverMoveNames { get; set; } = new();
+
+    public List<AutoOrganizeRule> AutoOrganizeRules { get; set; } = new();
+
+    public WidgetViewMode DefaultWidgetView { get; set; } = WidgetViewMode.Grid;
+
+    public bool DefaultPinWidgets { get; set; }
+
+    public bool DefaultLockWidgets { get; set; }
+
+    public bool HoverExpandCollapsed { get; set; } = true;
 }

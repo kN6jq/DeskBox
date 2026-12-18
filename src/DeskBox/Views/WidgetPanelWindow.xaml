@@ -28,6 +28,7 @@
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="32" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
@@ -39,16 +40,24 @@
                             <MenuItem Header="打开绑定目录" Command="{Binding OpenDirectoryCommand}" />
                             <MenuItem Header="刷新" Command="{Binding RefreshCommand}" />
                             <Separator />
-                            <MenuItem Header="按名称排序" Command="{Binding SortByNameCommand}" />
-                            <MenuItem Header="按修改时间排序" Command="{Binding SortByModifiedCommand}" />
-                            <MenuItem Header="按大小排序" Command="{Binding SortBySizeCommand}" />
+                            <MenuItem Header="按名称排序" Command="{Binding SortByNameCommand}" Visibility="{Binding ShowSortMenu, Converter={StaticResource BoolToVisibility}}" />
+                            <MenuItem Header="按修改时间排序" Command="{Binding SortByModifiedCommand}" Visibility="{Binding ShowSortMenu, Converter={StaticResource BoolToVisibility}}" />
+                            <MenuItem Header="按大小排序" Command="{Binding SortBySizeCommand}" Visibility="{Binding ShowSortMenu, Converter={StaticResource BoolToVisibility}}" />
                             <Separator />
+                            <MenuItem Header="{Binding ViewMenuHeader}" Command="{Binding ToggleViewModeCommand}" />
+                            <MenuItem Header="{Binding PinMenuHeader}" Command="{Binding TogglePinCommand}" />
+                            <MenuItem Header="{Binding LockMenuHeader}" Command="{Binding ToggleLockCommand}" />
                             <MenuItem Header="隐藏到托盘" Command="{Binding HideCommand}" />
+                            <MenuItem Header="清除搜索与筛选" Command="{Binding ClearFiltersCommand}" />
                         </ContextMenu>
                     </Grid.ContextMenu>
 
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
@@ -58,22 +67,76 @@
                                Margin="10,0,4,0" VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis" />
 
-                    <TextBlock Grid.Column="1" Text="{Binding CountText}" FontSize="10"
+                    <Border Grid.Column="1" CornerRadius="3" Padding="5,1" Margin="0,0,4,0"
+                            VerticalAlignment="Center"
+                            Background="{DynamicResource AppHoverBrush}"
+                            Visibility="{Binding ShowKindBadge, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="{Binding KindBadge}" FontSize="9.5"
+                                   Foreground="{DynamicResource AppSubtleBrush}" />
+                    </Border>
+
+                    <TextBlock Grid.Column="2" Text="{Binding CountText}" FontSize="10"
                                Margin="0,0,4,0" VerticalAlignment="Center"
                                Foreground="{DynamicResource AppSubtleBrush}" />
 
-                    <Button Grid.Column="2" Content="{Binding CollapseGlyph}"
+                    <Button Grid.Column="3" Content="{Binding ViewToggleGlyph}"
+                            Style="{StaticResource PanelCaptionButton}"
+                            ToolTip="{Binding ViewToggleToolTip}" Command="{Binding ToggleViewModeCommand}"
+                            VerticalAlignment="Center" />
+                    <Button Grid.Column="4" Content="📌"
+                            ToolTip="{Binding PinToolTip}" Command="{Binding TogglePinCommand}"
+                            VerticalAlignment="Center">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource PanelCaptionButton}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsPinned}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource AppAccentBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Grid.Column="5" Content="{Binding LockGlyph}"
+                            ToolTip="{Binding LockToolTip}" Command="{Binding ToggleLockCommand}"
+                            VerticalAlignment="Center">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource PanelCaptionButton}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsLocked}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource AppAccentBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Grid.Column="6" Content="{Binding CollapseGlyph}"
                             Style="{StaticResource PanelCaptionButton}"
                             ToolTip="{Binding CollapseToolTip}" Command="{Binding ToggleCollapseCommand}"
                             VerticalAlignment="Center" />
-                    <Button Grid.Column="3" Content="✕"
+                    <Button Grid.Column="7" Content="✕"
                             Style="{StaticResource PanelCaptionButton}"
                             ToolTip="隐藏到托盘" Command="{Binding HideCommand}"
                             VerticalAlignment="Center" Margin="0,0,2,0" />
                 </Grid>
 
+                <Grid Grid.Row="1" Margin="10,0,10,4"
+                      Visibility="{Binding IsCollapsed, Converter={StaticResource InverseBoolToVisibility}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                             FontSize="10.5" Padding="6,3" VerticalContentAlignment="Center"
+                             ToolTip="搜索文件名或路径" />
+                    <ComboBox Grid.Column="1" Width="78" Margin="6,0,0,0"
+                              ItemsSource="{Binding TypeFilterOptions}"
+                              SelectedItem="{Binding SelectedTypeFilter}"
+                              FontSize="10.5" VerticalContentAlignment="Center"
+                              ToolTip="按类型筛选" />
+                </Grid>
+
                 
-                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled"
                               Margin="4,0,4,4"
                               Visibility="{Binding IsCollapsed, Converter={StaticResource InverseBoolToVisibility}}">
@@ -81,67 +144,158 @@
                           PreviewMouseLeftButtonDown="Content_PreviewMouseLeftButtonDown"
                           PreviewMouseMove="Content_PreviewMouseMove"
                           PreviewMouseLeftButtonUp="Content_PreviewMouseLeftButtonUp">
-                        <ItemsControl x:Name="ItemsHost" ItemsSource="{Binding Items}" Background="Transparent">
+                        <ItemsControl x:Name="ItemsHost" ItemsSource="{Binding Items}" Background="Transparent"
+                                      Visibility="{Binding IsListView, Converter={StaticResource InverseBoolToVisibility}}">
                             <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
-                                <StackPanel Orientation="Vertical" />
+                                <WrapPanel Orientation="Horizontal" />
                             </ItemsPanelTemplate>
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border Padding="6,5" Margin="0,0,0,1" CornerRadius="3"
-                                        PreviewMouseLeftButtonDown="Item_PreviewMouseLeftButtonDown"
-                                        PreviewMouseMove="Item_PreviewMouseMove"
-                                        MouseLeftButtonDown="Item_MouseLeftButtonDown"
-                                        MouseRightButtonUp="Item_MouseRightButtonUp"
-                                        ToolTip="{Binding ToolTipText}">
-                                    <Border.Style>
-                                        <Style TargetType="Border">
-                                            <Setter Property="Background" Value="Transparent" />
-                                            <Setter Property="BorderThickness" Value="1" />
-                                            <Setter Property="BorderBrush" Value="Transparent" />
-                                            <Style.Triggers>
-                                                <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter Property="Background"
-                                                            Value="{DynamicResource AppHoverBrush}" />
-                                                </Trigger>
-                                                <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                    <Setter Property="Background"
-                                                            Value="{DynamicResource AppHoverBrush}" />
-                                                    <Setter Property="BorderBrush"
-                                                            Value="{DynamicResource AppAccentBrush}" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Border.Style>
+                                <Grid Width="88" Margin="2">
+                                    <Border Padding="4" CornerRadius="4"
+                                            Visibility="{Binding IsBucketHeader, Converter={StaticResource InverseBoolToVisibility}}"
+                                            PreviewMouseLeftButtonDown="Item_PreviewMouseLeftButtonDown"
+                                            PreviewMouseMove="Item_PreviewMouseMove"
+                                            MouseLeftButtonDown="Item_MouseLeftButtonDown"
+                                            MouseRightButtonUp="Item_MouseRightButtonUp"
+                                            ToolTip="{Binding ToolTipText}">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Background" Value="Transparent" />
+                                                <Setter Property="BorderThickness" Value="1" />
+                                                <Setter Property="BorderBrush" Value="Transparent" />
+                                                <Style.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter Property="Background"
+                                                                Value="{DynamicResource AppHoverBrush}" />
+                                                    </Trigger>
+                                                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                        <Setter Property="Background"
+                                                                Value="{DynamicResource AppHoverBrush}" />
+                                                        <Setter Property="BorderBrush"
+                                                                Value="{DynamicResource AppAccentBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
 
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-
-                                        <Image Source="{Binding Icon}" Width="16" Height="16"
-                                               VerticalAlignment="Center" Margin="0,0,7,0" />
-
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding Name}" FontSize="11.5"
-                                                       TextTrimming="CharacterEllipsis" />
-                                            <TextBlock Text="{Binding MetaText}" FontSize="10"
+                                        <StackPanel>
+                                            <Image Source="{Binding Icon}" Width="32" Height="32"
+                                                   HorizontalAlignment="Center" Margin="0,2,4,0" />
+                                            <TextBlock Text="{Binding Name}" FontSize="10.5"
+                                                       TextAlignment="Center"
+                                                       TextWrapping="Wrap"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       MaxHeight="28" Margin="0,2,0,0" />
+                                            <TextBlock Text="{Binding KindText}" FontSize="9"
+                                                       TextAlignment="Center"
                                                        Foreground="{DynamicResource AppSubtleBrush}" />
                                         </StackPanel>
+                                    </Border>
 
-                                        <TextBlock Grid.Column="2" Text="{Binding TimeText}" FontSize="10"
-                                                   VerticalAlignment="Center" Margin="6,0,0,0"
-                                                   Foreground="{DynamicResource AppSubtleBrush}" />
-                                    </Grid>
-                                </Border>
+                                    <Border Padding="4,6,4,2" Margin="0,2,0,0"
+                                            Visibility="{Binding IsBucketHeader, Converter={StaticResource BoolToVisibility}}"
+                                            PreviewMouseLeftButtonDown="Bucket_PreviewMouseLeftButtonDown"
+                                            MouseLeftButtonDown="Bucket_MouseLeftButtonDown"
+                                            ToolTip="{Binding BucketToolTip}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding BucketGlyph}" FontSize="10"
+                                                       Margin="0,0,4,0" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource AppSubtleBrush}" />
+                                            <TextBlock Text="{Binding BucketText}" FontSize="10"
+                                                       FontWeight="SemiBold" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource AppSubtleBrush}" />
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                         </ItemsControl>
 
-                        <TextBlock Text="格子为空" FontSize="11" Margin="6,10,6,10"
+                        <ItemsControl x:Name="ListItemsHost" ItemsSource="{Binding Items}" Background="Transparent"
+                                      Visibility="{Binding IsListView, Converter={StaticResource BoolToVisibility}}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Vertical" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemContainerStyle>
+                                <Style TargetType="ContentPresenter">
+                                    <Setter Property="HorizontalAlignment" Value="Stretch" />
+                                </Style>
+                            </ItemsControl.ItemContainerStyle>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="2,1">
+                                        <Border Padding="4,3" CornerRadius="4"
+                                                Visibility="{Binding IsBucketHeader, Converter={StaticResource InverseBoolToVisibility}}"
+                                                PreviewMouseLeftButtonDown="Item_PreviewMouseLeftButtonDown"
+                                                PreviewMouseMove="Item_PreviewMouseMove"
+                                                MouseLeftButtonDown="Item_MouseLeftButtonDown"
+                                                MouseRightButtonUp="Item_MouseRightButtonUp"
+                                                ToolTip="{Binding ToolTipText}">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="Transparent" />
+                                                    <Setter Property="BorderThickness" Value="1" />
+                                                    <Setter Property="BorderBrush" Value="Transparent" />
+                                                    <Style.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter Property="Background"
+                                                                    Value="{DynamicResource AppHoverBrush}" />
+                                                        </Trigger>
+                                                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                            <Setter Property="Background"
+                                                                    Value="{DynamicResource AppHoverBrush}" />
+                                                            <Setter Property="BorderBrush"
+                                                                    Value="{DynamicResource AppAccentBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="24" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <Image Source="{Binding Icon}" Width="20" Height="20"
+                                                       VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="11"
+                                                           Margin="4,0,6,0" VerticalAlignment="Center"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Grid.Column="2" Text="{Binding KindText}" FontSize="9.5"
+                                                           Margin="0,0,6,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource AppSubtleBrush}" />
+                                                <TextBlock Grid.Column="3" Text="{Binding TimeText}" FontSize="9.5"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource AppSubtleBrush}" />
+                                            </Grid>
+                                        </Border>
+
+                                        <Border Padding="4,4" Margin="0,2,0,0"
+                                                Visibility="{Binding IsBucketHeader, Converter={StaticResource BoolToVisibility}}"
+                                                PreviewMouseLeftButtonDown="Bucket_PreviewMouseLeftButtonDown"
+                                                MouseLeftButtonDown="Bucket_MouseLeftButtonDown"
+                                                ToolTip="{Binding BucketToolTip}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding BucketGlyph}" FontSize="10"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource AppSubtleBrush}" />
+                                                <TextBlock Text="{Binding BucketText}" FontSize="10"
+                                                           FontWeight="SemiBold" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource AppSubtleBrush}" />
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBlock Text="{Binding EmptyText}" FontSize="11" Margin="6,10,6,10"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"
                                    Foreground="{DynamicResource AppSubtleBrush}">
                             <TextBlock.Style>
@@ -155,6 +309,13 @@
                                 </Style>
                             </TextBlock.Style>
                         </TextBlock>
+
+                        <Button Content="重新选择映射目录"
+                                Style="{StaticResource GhostButton}"
+                                HorizontalAlignment="Center" VerticalAlignment="Center"
+                                Margin="0,34,0,0"
+                                Command="{Binding RechooseMappingCommand}"
+                                Visibility="{Binding IsMappingUnavailable, Converter={StaticResource BoolToVisibility}}" />
 
                         
                         <Canvas x:Name="SelectionCanvas" IsHitTestVisible="False" ClipToBounds="True">
