@@ -255,17 +255,21 @@ public sealed class WidgetPanelViewModelTests
         Assert.True(layout.IsPinned);
         Assert.False(vm.IsCollapsed);
         Assert.False(layout.IsCollapsed);
-        Assert.Equal("已固定展开，点击取消", vm.PinToolTip);
+        Assert.False(vm.CanCollapse);
+        Assert.Equal("已固定展开：鼠标移开也不会收起（点击取消固定）", vm.PinToolTip);
+        Assert.Equal("固定展开中（取消固定后可折叠）", vm.CollapseMenuHeader);
 
         vm.TogglePinCommand.Execute(null);
 
         Assert.False(vm.IsPinned);
         Assert.False(layout.IsPinned);
-        Assert.Equal("固定展开（鼠标移开不自动收起）", vm.PinToolTip);
+        Assert.True(vm.CanCollapse);
+        Assert.Equal("固定展开：鼠标移开不自动收起", vm.PinToolTip);
+        Assert.Equal("折叠格子", vm.CollapseMenuHeader);
     }
 
     [Fact]
-    public void CollapsingPinnedWidgetClearsPin()
+    public void CollapseIsBlockedWhilePinned()
     {
         using var workspace = new TempWorkspace();
         var config = new TestConfigService();
@@ -275,9 +279,10 @@ public sealed class WidgetPanelViewModelTests
 
         vm.ToggleCollapseCommand.Execute(null);
 
-        Assert.False(vm.IsPinned);
-        Assert.False(layout.IsPinned);
-        Assert.True(vm.IsCollapsed);
+        Assert.True(vm.IsPinned);
+        Assert.True(layout.IsPinned);
+        Assert.False(vm.IsCollapsed);
+        Assert.False(vm.CanCollapse);
     }
 
     [Fact]

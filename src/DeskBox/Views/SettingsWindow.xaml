@@ -137,7 +137,7 @@
                                       IsChecked="{Binding DefaultPinWidgets}" Margin="0,8,0,0" />
                             <CheckBox Content="新格子默认锁定位置与大小"
                                       IsChecked="{Binding DefaultLockWidgets}" Margin="0,8,0,0" />
-                            <TextBlock Text="每个格子标题栏也可以单独操作：☰/▦ 切换图标/列表视图，📌 固定展开，🔒 锁定位置与大小。"
+                            <TextBlock Text="每个格子标题栏也可以单独操作：☰/▦ 切换图标/列表视图，📌 固定展开/取消固定，🔒 锁定位置与大小；双击标题栏或右键菜单可折叠/展开。"
                                        FontSize="10.5" Margin="0,8,0,0" TextWrapping="Wrap"
                                        Foreground="{DynamicResource AppSubtleBrush}" />
 

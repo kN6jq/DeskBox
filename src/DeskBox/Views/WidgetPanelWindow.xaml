@@ -18,12 +18,9 @@
         TextOptions.TextFormattingMode="Display">
 
     <Grid>
-        <Border x:Name="RootBorder" Margin="6" CornerRadius="8"
+        <Border x:Name="RootBorder" Margin="0" CornerRadius="0"
                 Background="{DynamicResource AppPanelBrush}"
                 BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1">
-            <Border.Effect>
-                <DropShadowEffect BlurRadius="10" ShadowDepth="1" Opacity="0.16" Color="#000000" />
-            </Border.Effect>
 
             <Grid>
                 <Grid.RowDefinitions>
@@ -47,6 +44,7 @@
                             <MenuItem Header="{Binding ViewMenuHeader}" Command="{Binding ToggleViewModeCommand}" />
                             <MenuItem Header="{Binding PinMenuHeader}" Command="{Binding TogglePinCommand}" />
                             <MenuItem Header="{Binding LockMenuHeader}" Command="{Binding ToggleLockCommand}" />
+                            <MenuItem Header="{Binding CollapseMenuHeader}" IsEnabled="{Binding CanCollapse}" Command="{Binding ToggleCollapseCommand}" />
                             <MenuItem Header="隐藏到托盘" Command="{Binding HideCommand}" />
                             <MenuItem Header="清除搜索与筛选" Command="{Binding ClearFiltersCommand}" />
                         </ContextMenu>
@@ -54,7 +52,6 @@
 
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
@@ -109,11 +106,7 @@
                             </Style>
                         </Button.Style>
                     </Button>
-                    <Button Grid.Column="6" Content="{Binding CollapseGlyph}"
-                            Style="{StaticResource PanelCaptionButton}"
-                            ToolTip="{Binding CollapseToolTip}" Command="{Binding ToggleCollapseCommand}"
-                            VerticalAlignment="Center" />
-                    <Button Grid.Column="7" Content="✕"
+                    <Button Grid.Column="6" Content="✕"
                             Style="{StaticResource PanelCaptionButton}"
                             ToolTip="隐藏到托盘" Command="{Binding HideCommand}"
                             VerticalAlignment="Center" Margin="0,0,2,0" />

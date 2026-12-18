@@ -107,7 +107,11 @@ public sealed partial class WidgetPanelViewModel : ObservableObject, IDisposable
 
     public bool IsPinned => _layout.IsPinned;
 
-    public string PinToolTip => IsPinned ? "已固定展开，点击取消" : "固定展开（鼠标移开不自动收起）";
+    public bool CanCollapse => !IsPinned;
+
+    public string PinToolTip => IsPinned
+        ? "已固定展开：鼠标移开也不会收起（点击取消固定）"
+        : "固定展开：鼠标移开不自动收起";
 
     public string PinMenuHeader => IsPinned ? "取消固定展开" : "固定展开（不自动收起）";
 
@@ -197,26 +201,27 @@ public sealed partial class WidgetPanelViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ViewToggleToolTip));
         OnPropertyChanged(nameof(ViewMenuHeader));
         OnPropertyChanged(nameof(IsPinned));
+        OnPropertyChanged(nameof(CanCollapse));
         OnPropertyChanged(nameof(PinToolTip));
         OnPropertyChanged(nameof(PinMenuHeader));
+        OnPropertyChanged(nameof(CollapseMenuHeader));
         OnPropertyChanged(nameof(IsLocked));
         OnPropertyChanged(nameof(LockGlyph));
         OnPropertyChanged(nameof(LockToolTip));
         OnPropertyChanged(nameof(LockMenuHeader));
     }
 
-    public string CollapseToolTip => IsCollapsed ? "展开" : "折叠";
+    public string CollapseMenuHeader => IsPinned
+        ? "固定展开中（取消固定后可折叠）"
+        : IsCollapsed ? "展开格子" : "折叠格子";
 
     public string CountText => IsMyFiles || IsMyFolders
         ? $"{Items.Count(i => !i.IsBucketHeader)} 项"
         : $"{Items.Count} 项";
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CollapseGlyph))]
-    [NotifyPropertyChangedFor(nameof(CollapseToolTip))]
+    [NotifyPropertyChangedFor(nameof(CollapseMenuHeader))]
     private bool _isCollapsed;
-
-    public string CollapseGlyph => IsCollapsed ? "▸" : "▾";
 
     [ObservableProperty]
     private string _statusText = string.Empty;
@@ -228,6 +233,7 @@ public sealed partial class WidgetPanelViewModel : ObservableObject, IDisposable
 
     partial void OnIsCollapsedChanged(bool value)
     {
+        OnPropertyChanged(nameof(CollapseMenuHeader));
         if (_suppressPersist) return;
         _layout.IsCollapsed = value;
         ScheduleSave();
@@ -937,13 +943,7 @@ public sealed partial class WidgetPanelViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void ToggleCollapse()
     {
-        if (IsPinned && !IsCollapsed)
-        {
-            _layout.IsPinned = false;
-            OnPropertyChanged(nameof(IsPinned));
-            OnPropertyChanged(nameof(PinToolTip));
-            OnPropertyChanged(nameof(PinMenuHeader));
-        }
+        if (IsPinned) return;
 
         IsCollapsed = !IsCollapsed;
     }
@@ -971,8 +971,10 @@ public sealed partial class WidgetPanelViewModel : ObservableObject, IDisposable
 
         _store.Save();
         OnPropertyChanged(nameof(IsPinned));
+        OnPropertyChanged(nameof(CanCollapse));
         OnPropertyChanged(nameof(PinToolTip));
         OnPropertyChanged(nameof(PinMenuHeader));
+        OnPropertyChanged(nameof(CollapseMenuHeader));
     }
 
     [RelayCommand]
